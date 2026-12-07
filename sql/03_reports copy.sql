@@ -811,3 +811,40 @@ FROM "Employee" e
 WHERE NOT e.archived
 GROUP BY d.department_id, d.name, b.city
 ORDER BY declaration_pct;
+--- Czy deklaracje dostępności pokrywają wymiar etatu w bieżącym miesiącu (F38)
+-- A declaration points to a set of terms (the contract or one of its annexes), so
+-- the requirement comes from the fraction of those terms; a contract changed by an
+-- annex during the month gives two rows.
+WITH params AS (
+    SELECT CAST(date_trunc('month', LOCALTIMESTAMP) AS DATE) AS first_day,
+           CAST(date_trunc('month', LOCALTIMESTAMP) + INTERVAL '1 month' AS DATE) - 1 AS last_day,
+           (SELECT team.department_id
+            FROM "Employee" employee
+            JOIN "Team" team ON team.team_id = employee.team_id
+            WHERE employee.archived = FALSE
+            GROUP BY team.department_id
+            ORDER BY COUNT(*) DESC, team.department_id
+            LIMIT 1) AS department_id
+)
+SELECT department.name AS department,
+       employee.first_name || ' ' || employee.last_name AS employee,
+       contract_type.name AS contract_type,
+       COALESCE('annex ' || requirement.annex_number, 'contract') AS terms,
+       requirement.first_day,
+       requirement.last_day,
+       requirement.employment_fraction,
+       requirement.working_days,
+       requirement.required_hours,
+       requirement.declared_hours,
+       requirement.missing_hours,
+       CASE WHEN requirement.missing_hours = 0 THEN 'met' ELSE 'not_met' END AS requirement_status
+FROM params
+CROSS JOIN LATERAL availability_requirement(params.first_day, params.last_day) requirement
+JOIN "Contract" contract          ON contract.contract_id = requirement.contract_id
+JOIN "ContractType" contract_type ON contract_type.contract_type_id = contract.contract_type_id
+JOIN "Employee" employee          ON employee.employee_id = requirement.employee_id
+JOIN "Team" team                  ON team.team_id = employee.team_id
+JOIN "Department" department      ON department.department_id = team.department_id
+WHERE team.department_id = params.department_id
+  AND employee.archived = FALSE
+ORDER BY requirement.missing_hours, employee, requirement.first_day;
