@@ -28,6 +28,7 @@ Potrzebny jest Docker z Compose. Lokalny klient `psql` nie jest wymagany – pon
    ```bash
    docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U projektowaniebazdanych -d ewidencja_czasu_pracy < sql/01_schema.sql
    ```
+   Następnie wprowadź modyfikację z zajęć 8 – to samo polecenie z plikiem `sql/06_modification_migration.sql`. Generator zakłada schemat już po tej migracji.
 4. Opcjonalnie sprawdź więzy integralności – to samo polecenie z plikiem `sql/02_integrity_tests.sql`. Każdy test wypisuje `NOTICE:  OK: …`, a dane testowe są na końcu wycofywane.
 5. Wypełnij bazę danymi – zob. [generator/README.md](generator/README.md).
 6. Uruchom raporty i funkcje wyszukiwania – to samo polecenie co w kroku 3, z plikiem `sql/03_reports.sql` (opis 24 zapytań: [sql/REPORTS.md](sql/REPORTS.md)).
@@ -54,12 +55,12 @@ DROP SCHEMA IF EXISTS work_time CASCADE;
 | `sql/03_reports.sql` | po wypełnieniu bazy generatorem – 24 raporty i funkcje wyszukiwania (zajęcia 5), tylko `SELECT`. Opis w [`sql/REPORTS.md`](sql/REPORTS.md). W pgAdmin pomiń linie zaczynające się od `\` |
 | `sql/04_indexes.sql` | po wypełnieniu bazy generatorem – 9 indeksów wydajnościowych (zajęcia 6). Można uruchamiać wielokrotnie (`IF NOT EXISTS`); generator czyści tabele przez `TRUNCATE`, więc indeksy zostają |
 | `sql/05_explain.sql` | przed `04_indexes.sql` i po nim – `EXPLAIN (ANALYZE, BUFFERS)` wybranych raportów i statystyki użycia indeksów. Opis i wyniki w [`sql/EXPLAIN.md`](sql/EXPLAIN.md). W pgAdmin pomiń linie zaczynające się od `\` |
-| `sql/06_modification_schema.sql` | zajęcia 8, tylko na **pustej** bazie po `01_schema.sql` (np. osobna baza demo `ewidencja_zaj8_demo`): dostępność w ramach umowy, limit nadgodzin, `EXCLUDE` i triggery. Opis: [`docs/Zajecia_8_Modyfikacja_faza_logiczna.md`](docs/Zajecia_8_Modyfikacja_faza_logiczna.md) |
-| `sql/07_modification_tests.sql` | po `06_modification_schema.sql`: dane demo i 18 testów więzów modyfikacji w transakcji zakończonej `ROLLBACK`. Wymaga `psql` |
+| `sql/06_modification_migration.sql` | zajęcia 8, po `01_schema.sql`, na pustej bazie albo z danymi: migracja „dostępność w ramach umowy + limit nadgodzin” (przypisanie deklaracji do umów, `EXCLUDE`, triggery). Z `-v dry_run=1` kończy się `ROLLBACK`. Uruchamia się raz; drugi raz odmówi. Opis: [`docs/Zajecia_8_Modyfikacja_faza_logiczna.md`](docs/Zajecia_8_Modyfikacja_faza_logiczna.md), sekcja 6 |
+| `sql/07_modification_tests.sql` | po `06_modification_migration.sql`: wyniki migracji i 18 testów więzów w transakcji zakończonej `ROLLBACK`. Wymaga `psql` |
 | `sql/migrate_integrity_constraints.sql` | tylko na bazie utworzonej z `sql/archive/schema_before_migration.sql` – dodaje akcje referencyjne bez utraty danych. Na bazie z `01_schema.sql` nie jest potrzebna |
 | `sql/archive/` | `schema_before_migration.sql` i `tests_before_migration.sql` – stan sprzed rozdziału 8 |
 
-Schemat ma 24 tabele, 31 kluczy obcych i 16 ograniczeń `CHECK`. Akcje referencyjne: 6 × `ON DELETE CASCADE` (tabele łącznikowe), 1 × `ON DELETE SET NULL` (`Employee.manager_id`), 3 × `ON DELETE RESTRICT` (dane historyczne pracownika); pozostałe klucze obce mają domyślne `NO ACTION`.
+Schemat z `01_schema.sql` ma 24 tabele, 31 kluczy obcych i 16 ograniczeń `CHECK`. Akcje referencyjne: 6 × `ON DELETE CASCADE` (tabele łącznikowe), 1 × `ON DELETE SET NULL` (`Employee.manager_id`), 3 × `ON DELETE RESTRICT` (dane historyczne pracownika); pozostałe klucze obce mają domyślne `NO ACTION`. Migracja z zajęć 8 (`06_modification_migration.sql`) dodaje 2 ograniczenia `CHECK`, 1 `EXCLUDE`, 4 triggery ograniczeń i czwarty `ON DELETE RESTRICT` (`Availability.contract_id`, zamiast klucza do pracownika).
 
 ## Nazwy plików w dokumentacji
 

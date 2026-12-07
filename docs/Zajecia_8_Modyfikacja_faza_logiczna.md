@@ -9,7 +9,7 @@ Zakres zajęć 8 (wg wymagań kursu):
 2. Aktualizacja specyfikacji relacji i weryfikacja normalizacji schematu.
 3. Weryfikacja i aktualizacja więzów integralności.
 
-Skrypt `ALTER` przekształcający istniejącą bazę oraz aktualizacja raportów należą do zajęć 9. Fragmenty SQL w tym dokumencie są specyfikacją więzów, a nie skryptem migracji.
+Modyfikację wprowadzamy od razu na istniejącej bazie z danymi z generatora. Robi to skrypt migracji `sql/06_modification_migration.sql`, opisany w sekcji 6. Fragmenty SQL w sekcji 5 są specyfikacją więzów i pochodzą z tego skryptu. Raporty i generator zostały dostosowane do nowego schematu. Na zajęcia 9 zostają raport nadgodzin (F37) i porównanie planów EXPLAIN.
 
 ---
 
@@ -132,7 +132,7 @@ Krotności i nazwy związków odpowiadają diagramowi z rozdz. 2. Pomarańczowe 
 
 Źródło diagramu: [`diagrams/erd_conceptual_after.dot`](diagrams/erd_conceptual_after.dot), renderowane poleceniem `dot -Tpng -Gdpi=110 docs/diagrams/erd_conceptual_after.dot -o docs/Zajecia_8_diagram_ER.png`.
 
-Diagram relacji po modyfikacji, w tym samym stylu co `relational_diagram.png`, opisuje plik [`diagrams/relational_after.dbml`](diagrams/relational_after.dbml). Wystarczy wkleić go do dbdiagram.io. Zgodność schematu z modelem można też pokazać na żywej bazie: `sql/06_modification_schema.sql` wprowadza zmiany, a `sql/07_modification_tests.sql` uruchamia przypadki testowe z sekcji 5.7.
+Diagram relacji po modyfikacji, w tym samym stylu co `relational_diagram.png`, opisuje plik [`diagrams/relational_after.dbml`](diagrams/relational_after.dbml). Wystarczy wkleić go do dbdiagram.io. Zgodność schematu z modelem można też pokazać na żywej bazie: `sql/06_modification_migration.sql` przeprowadza migrację (sekcja 6), a `sql/07_modification_tests.sql` uruchamia przypadki testowe z sekcji 5.7.
 
 ### 2.4. Uzasadnienie kierunku związku
 
@@ -289,7 +289,7 @@ Celowo nie dodajemy NOT NULL. Zgodnie z rozdz. 8.4 CHECK przepuszcza NULL, a tut
 **Brak nakładających się deklaracji w jednej umowie.** Tego warunku nie wyrazi ani CHECK, który widzi jeden wiersz, ani UNIQUE, który porównuje równość, a nie nakładanie się przedziałów. PostgreSQL ma do tego ograniczenie `EXCLUDE`. Dwa wiersze naruszają je, jeśli mają równe `contract_id` (`=`) i nakładające się przedziały (`&&`). Przedział `[)` (domknięty z lewej, otwarty z prawej) pozwala, żeby jedna deklaracja kończyła się o 14:00, a następna zaczynała o 14:00. Porównanie `=` na kolumnie całkowitej w indeksie GiST wymaga rozszerzenia `btree_gist`.
 
 ```sql
-CREATE EXTENSION IF NOT EXISTS btree_gist;
+CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA public;
 
 ALTER TABLE "Availability"
     ADD CONSTRAINT "ex_availability_no_overlap" EXCLUDE USING gist (
@@ -304,6 +304,8 @@ Ograniczenie tworzy indeks GiST `(contract_id, tsrange)`. Obsłuży on też wysz
 
 Dwie reguły wymagają odczytu innych wierszy lub tabel, więc zgodnie z rozdz. 8.5 realizujemy je funkcjami i triggerami. Używamy `CONSTRAINT TRIGGER … DEFERRABLE INITIALLY DEFERRED`: sprawdzenie odbywa się przy `COMMIT`, a nie po każdym poleceniu. Dzięki temu HR może w jednej transakcji skrócić umowę i poprawić jej deklaracje. Taki sam wzorzec „w jednej transakcji” zakładaliśmy w zajęciach 7.
 
+Każda funkcja ma własne `SET search_path = work_time, public`. Triggery uruchamiają się także dla klientów, którzy używają nazw kwalifikowanych schematem i nie mają `work_time` w `search_path`. Tak działa np. generator: bez tej klauzuli funkcja nie znalazłaby tabeli `"Availability"`. Wyszło to dopiero przy uruchomieniu generatora na zmigrowanej bazie.
+
 **a) Deklaracja mieści się w okresie umowy.** Koniec umowy wyznacza `end_date` ostatniego aneksu (największe `effective_from`), a jeśli aneksu nie ma, `Contract.end_date`. NULL oznacza umowę bez daty końcowej. `end_date` jest datą włącznie, więc deklaracja może trwać do północy kończącej ostatni dzień.
 
 ```sql
@@ -311,6 +313,7 @@ Dwie reguły wymagają odczytu innych wierszy lub tabel, więc zgodnie z rozdz. 
 CREATE FUNCTION "contract_effective_end"(p_contract_id INTEGER)
 RETURNS DATE
 LANGUAGE sql STABLE
+SET search_path = work_time, public
 AS $$
     SELECT COALESCE(
         (SELECT a."end_date" FROM "Annex" a
@@ -326,6 +329,7 @@ $$;
 CREATE FUNCTION "check_availability_within_contract"()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = work_time, public
 AS $$
 DECLARE
     v_contract_id INTEGER;
@@ -391,6 +395,7 @@ Wszystkie trzy triggery wywołują tę samą funkcję dla `contract_id` zmienian
 CREATE FUNCTION "check_availability_no_contradiction"()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = work_time, public
 AS $$
 DECLARE
     v_employee_id INTEGER;
@@ -468,13 +473,51 @@ Testy są zaimplementowane w `sql/07_modification_tests.sql`. Każdy przypadek w
 
 ---
 
-## 6. Wpływ na zajęcia 9
+## 6. Migracja istniejącej bazy
 
-Poniższe zmiany wynikają z modyfikacji, ale ich wykonanie należy do zajęć 9:
+### 6.1. Skrypt i sposób uruchomienia
 
-1. **Migracja danych `Availability`.** Każdej istniejącej deklaracji przypisujemy umowę tego pracownika obowiązującą w dniu `available_from` (z uwzględnieniem aneksów). Deklaracje bez pasującej umowy oraz takie, które pasują do więcej niż jednej umowy, wypisujemy do raportu przed usunięciem `employee_id`. Dopiero potem ustawiamy `NOT NULL` i dodajemy EXCLUDE oraz triggery.
-2. **Raport nr 8** (`sql/03_reports copy.sql`, od linii 231): deklaracje szukamy przez `Availability ⋈ Contract`, tylko wśród umów obowiązujących w `check_date`. Przy okazji poprawiamy błąd wykryty podczas tej weryfikacji: `has_contract` sprawdza `contract.end_date` bez aneksów, więc pracownik ze skróconą aneksem umową jest dziś pokazany jako dostępny.
-3. **Raport o odsetku deklaracji na 30 dni** (`sql/03_reports copy.sql`, od linii 788): `DISTINCT employee_id` zastępujemy `DISTINCT contract.employee_id` po złączeniu z umową.
-4. **Nowy raport nadgodzin (F37)** na bazie raportów nr 10 i 11 (czas planowany i zarejestrowany), z normą wyliczaną z etatu z dnia i dni wolnych oddziału.
-5. **Indeksy:** usunięcie `ix_availability_employee` z `sql/04_indexes.sql` i porównanie planów EXPLAIN raportu nr 8 przed zmianą i po niej.
-6. **Generator** (`generator/models.py`, klasa `Availability`; `generator/generate_data.py`, funkcja `add_availability`): deklaracje tworzone w ramach umowy obowiązującej danego dnia, a `overtime_limit_hours` = 150 dla umów o pracę i NULL dla pozostałych typów.
+Migrację wykonuje `sql/06_modification_migration.sql` w jednej transakcji. Skrypt działa na bazie utworzonej z `01_schema.sql`, zarówno pustej, jak i wypełnionej generatorem. Kroki:
+
+1. Sprawdza, czy migracja nie była już wykonana. Jeśli `Availability.employee_id` nie istnieje, kończy się błędem.
+2. Dodaje `overtime_limit_hours` do Contract i Annex. Umowy o pracę (typy „Umowa o pracę …”) dostają ustawowe 150 h, pozostałe NULL, a aneks kopiuje limit swojej umowy, bo zawiera pełny zestaw warunków (F15).
+3. Każdej deklaracji przypisuje umowę jej pracownika, która obowiązuje przez cały deklarowany okres (koniec umowy z uwzględnieniem aneksów). Jeśli któraś deklaracja pasuje do więcej niż jednej umowy, migracja się zatrzymuje i trzeba ją przypisać ręcznie.
+4. Deklaracje bez pasującej umowy zapisuje w Audit (F36), a potem je usuwa. Zapis zawiera `operation_type = 'DELETE'`, `object_type = 'Availability'`, cały wiersz jako JSON w `value_before` i powód w `change_reason`.
+5. Usuwa `employee_id` (razem z jego kluczem obcym i indeksem `ix_availability_employee`), ustawia `contract_id NOT NULL` oraz dodaje klucz obcy, EXCLUDE, funkcje i triggery z sekcji 5.
+6. Sprawdza zmigrowane dane tymi samymi regułami co triggery, bo triggery działają dopiero dla przyszłych zmian. Wszystkie liczniki muszą wynosić 0.
+
+Z parametrem `-v dry_run=1` skrypt wykonuje wszystko i wypisuje raport, ale kończy się `ROLLBACK`. Pozwala to sprawdzić skutki migracji, zanim baza się zmieni. Przed właściwą migracją robimy kopię schematu poleceniem `pg_dump -n work_time`. Kopię przywracamy w jednej transakcji: `DROP SCHEMA work_time CASCADE` plus odtworzenie dumpa. W VS Code wszystko to jest pod przyciskami (zob. `Zajecia_8_scenariusz_prezentacji.md`).
+
+### 6.2. Wyniki na naszej bazie
+
+Dane z generatora, stan z 7 grudnia 2026 r. Te same liczby wypisuje przebieg próbny.
+
+| Element | Wynik |
+|---|---|
+| Deklaracje dostępności przed migracją | 8708 |
+| Przypisane do umowy | **8478** (4314 pracowników); każda pasuje do dokładnie jednej umowy |
+| Bez pasującej umowy, usunięte i zapisane w Audit | **230** (152 pracowników) |
+| Umowy o pracę z limitem 150 h | 15 590 |
+| Umowy zlecenia bez limitu (NULL) | 535 |
+| Aneksy z limitem skopiowanym z umowy | 870 |
+| Weryfikacja: deklaracje poza okresem umowy / sprzeczne deklaracje | 0 / 0 |
+
+Wszystkie 230 usuniętych deklaracji leżą **przed początkiem pierwszej umowy** pracownika. Generator wpisywał dostępność losowo wybranym dniom, nie sprawdzając, czy pracownik jest już zatrudniony. Nowe więzy wykryły więc rzeczywistą niespójność danych testowych, której stary schemat nie zauważał. Generator został poprawiony (6.3), więc nowe dane już takich wierszy nie mają.
+
+### 6.3. Dostosowane skrypty i generator
+
+| Plik | Zmiana |
+|---|---|
+| `sql/03_reports copy.sql`, raport nr 8 | Deklaracje szukane przez `Availability ⋈ Contract`. `has_contract` liczy koniec umowy funkcją `contract_effective_end`, co naprawia wykryty błąd: wcześniej pracownik z umową skróconą aneksem był pokazywany jako dostępny |
+| `sql/03_reports copy.sql`, odsetek deklaracji na 30 dni | `DISTINCT contract.employee_id` po złączeniu z umową |
+| `sql/05_explain.sql` | To samo zapytanie 8 co w raportach. Pomiary w `sql/EXPLAIN.md` dotyczą stanu sprzed modyfikacji |
+| `sql/04_indexes.sql` | Usunięty `ix_availability_employee`. Zastępują go `ix_contract_employee_start` i indeks GiST ograniczenia EXCLUDE |
+| `generator/check_data.sql` | Kontrola kolizji przydziałów z niedostępnością przez umowę |
+| `generator/models.py`, `generate_data.py` | `Availability.contract_id`, `overtime_limit_hours` w umowie i aneksie (150 h dla umów o pracę), deklaracje tylko w dniach objętych umową |
+
+Nowa baza od zera: `01_schema.sql` → `06_modification_migration.sql` (na pustej bazie tylko dodaje kolumny i więzy) → generator → `04_indexes.sql`. Tę ścieżkę sprawdziliśmy na osobnej instancji PostgreSQL 17. Generator wypełnił zmigrowany schemat (ok. 1,1 mln rekordów, w tym 8521 deklaracji), a `check_data.sql`, raporty, indeksy i testy z `07` przeszły bez błędów.
+
+### 6.4. Na zajęcia 9
+
+1. **Raport nadgodzin (F37)** na bazie raportów nr 10 i 11 (czas planowany i zarejestrowany), z normą wyliczaną z etatu obowiązującego w danym dniu i dni wolnych oddziału.
+2. **Porównanie planów EXPLAIN raportu nr 8** przed migracją i po niej. Sprawdzi, ile kosztuje dodatkowe złączenie z Contract (sekcja 4.2).
