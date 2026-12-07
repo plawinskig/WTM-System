@@ -158,11 +158,12 @@ Table Assignment {
 Table Availability [headercolor: #E67E22] {
   availability_id integer [pk, increment]
   contract_id integer [not null, note: 'NOWE: zastępuje employee_id; EXCLUDE: brak nakładania się w umowie']
+  annex_number integer [note: 'NOWE: aneks, którego warunki obowiązują; NULL = warunki samej umowy']
   entered_by_account_id integer [not null]
   available_from timestamp [not null]
   available_to timestamp [not null]
   available boolean [not null]
-  Note: 'Pracownik = Contract.employee_id. Trigger: deklaracja w okresie umowy (z aneksami), brak sprzecznych deklaracji jednej osoby.'
+  Note: 'Pracownik = Contract.employee_id. Trigger: deklaracja w okresie obowiązywania wskazanych warunków (umowy albo aneksu), brak sprzecznych deklaracji jednej osoby.'
 }
 
 Table Absence {
@@ -222,6 +223,7 @@ Ref: Assignment.shift_id > Shift.shift_id
 Ref: Assignment.employee_id > Employee.employee_id [delete: restrict]
 Ref: Assignment.zone_id > Zone.zone_id
 Ref: Availability.contract_id > Contract.contract_id [delete: restrict, color: #E67E22]
+Ref: Availability.(contract_id, annex_number) > Annex.(contract_id, annex_number) [delete: restrict, color: #E67E22]
 Ref: Availability.entered_by_account_id > Account.account_id
 Ref: Absence.employee_id > Employee.employee_id
 Ref: Absence.absence_type_id > AbsenceType.absence_type_id

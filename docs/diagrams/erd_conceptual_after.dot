@@ -12,7 +12,7 @@ graph ERD {
     node [fillcolor="#FDEBD0", color="#E67E22", penwidth=2];
     Contract     [label=<<b>Contract</b><br/><font point-size="9">(Umowa)</font><br/><font point-size="9" color="#B9551A">+ limit nadgodzin</font>>];
     Annex        [label=<<b>Annex</b><br/><font point-size="9">(Aneks)</font><br/><font point-size="9" color="#B9551A">+ limit nadgodzin</font>>];
-    Availability [label=<<b>Availability</b><br/><font point-size="9">(Dostępność)</font><br/><font point-size="9" color="#B9551A">umowa zamiast pracownika</font>>];
+    Availability [label=<<b>Availability</b><br/><font point-size="9">(Dostępność)</font><br/><font point-size="9" color="#B9551A">umowa i aneks zamiast pracownika</font>>];
 
     // Unchanged entities
     node [fillcolor="white", color="#555555", penwidth=1];
@@ -57,6 +57,8 @@ graph ERD {
 
     // The modification
     Contract -- Availability [label=<<b>covers</b> (nowy)>, taillabel="1", headlabel="0..*",
+                              color="#E67E22", penwidth=2.5, fontcolor="#B9551A"];
+    Annex    -- Availability [label=<<b>governs</b> (nowy)>, taillabel="0..1", headlabel="0..*",
                               color="#E67E22", penwidth=2.5, fontcolor="#B9551A"];
     Employee -- Availability [label="declares (usunięty)", style=dashed, color="#BBBBBB",
                               fontcolor="#999999", constraint=false];
