@@ -16,24 +16,19 @@ WHERE c.connamespace = 'work_time'::regnamespace
   AND (c.conname LIKE '%overtime%' OR c.conname LIKE '%availability%' OR c.contype = 't')
 ORDER BY kind, table_name, constraint_name;
 
-\echo '=== 2. Migrated data: declarations by contract type and source of the terms (F15) ==='
+\echo '=== 2. Migrated data: declarations by contract type and the terms they point to (F15) ==='
 SELECT ct."name" AS contract_type,
-       CASE WHEN an."annex_id" IS NULL THEN 'contract' ELSE 'annex' END AS terms_from,
+       CASE WHEN av."annex_number" IS NULL THEN 'contract' ELSE 'annex' END AS terms_from,
        COUNT(*) AS declarations,
        COUNT(DISTINCT c."employee_id") AS employees,
-       MIN(CASE WHEN an."annex_id" IS NULL THEN c."overtime_limit_hours"
-                ELSE an."overtime_limit_hours" END) AS overtime_limit_hours
+       MIN(t."employment_fraction") AS min_fraction,
+       MAX(t."employment_fraction") AS max_fraction,
+       MIN(t."overtime_limit_hours") AS overtime_limit_hours
 FROM "Availability" av
-JOIN "Contract" c      ON c."contract_id" = av."contract_id"
-JOIN "ContractType" ct ON ct."contract_type_id" = c."contract_type_id"
-LEFT JOIN LATERAL (
-    SELECT a.*
-    FROM "Annex" a
-    WHERE a."contract_id" = c."contract_id"
-      AND a."effective_from" <= av."available_from"::date
-    ORDER BY a."effective_from" DESC
-    LIMIT 1
-) an ON TRUE
+JOIN "Contract" c       ON c."contract_id" = av."contract_id"
+JOIN "ContractType" ct  ON ct."contract_type_id" = c."contract_type_id"
+JOIN "contract_terms" t ON t."contract_id" = av."contract_id"
+                       AND t."annex_number" IS NOT DISTINCT FROM av."annex_number"
 GROUP BY ct."name", terms_from
 ORDER BY ct."name", terms_from;
 
@@ -105,12 +100,17 @@ BEGIN
     VALUES (v_anna_uop, 1, '2026-03-20', '2026-04-01', v_position, 1.00, '2026-09-30', 150)
     RETURNING "annex_id" INTO v_annex;
 
-    INSERT INTO "Availability" ("contract_id", "entered_by_account_id",
+    -- annex_number NULL = terms of the contract (Anna: until 31 March), 1 = annex 1.
+    INSERT INTO "Availability" ("contract_id", "annex_number", "entered_by_account_id",
                                 "available_from", "available_to", "available")
-    VALUES (v_anna_uop, v_account, '2026-03-02 08:00', '2026-03-02 14:00', TRUE),
-           (v_anna_uop, v_account, '2026-07-01 08:00', '2026-07-01 14:00', TRUE),
-           (v_anna_uz,  v_account, '2026-04-04 08:00', '2026-04-04 14:00', TRUE),
-           (v_jan_uop,  v_account, '2026-03-03 08:00', '2026-03-03 14:00', TRUE);
+    VALUES (v_anna_uop, NULL, v_account, '2026-03-02 08:00', '2026-03-02 14:00', TRUE),
+           (v_anna_uop, NULL, v_account, '2026-03-30 08:00', '2026-03-30 12:00', TRUE),
+           (v_anna_uop, NULL, v_account, '2026-03-31 08:00', '2026-03-31 12:00', TRUE),
+           (v_anna_uop, 1,    v_account, '2026-04-01 06:00', '2026-04-01 22:00', TRUE),
+           (v_anna_uop, 1,    v_account, '2026-04-02 08:00', '2026-04-02 16:00', TRUE),
+           (v_anna_uop, 1,    v_account, '2026-07-01 08:00', '2026-07-01 14:00', TRUE),
+           (v_anna_uz,  NULL, v_account, '2026-04-04 08:00', '2026-04-04 14:00', TRUE),
+           (v_jan_uop,  NULL, v_account, '2026-03-03 08:00', '2026-03-03 14:00', TRUE);
 
     INSERT INTO demo_ids VALUES
         ('position', v_position), ('account', v_account), ('annex', v_annex),
@@ -122,28 +122,37 @@ END $$;
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
 
-\echo '--- Test declarations with the employee and the terms in force on the declared day ---'
+\echo '--- Test declarations with the employee and the terms they point to ---'
 SELECT e."first_name" || ' ' || e."last_name" AS employee,
        CASE WHEN c."contract_id" = (SELECT id FROM demo_ids WHERE key = 'anna_uz')
             THEN 'mandate' ELSE 'employment' END AS contract,
        av."available_from", av."available_to", av."available",
-       COALESCE('annex ' || an."annex_number", 'contract') AS terms_from,
-       COALESCE(an."employment_fraction", c."employment_fraction") AS employment_fraction,
-       CASE WHEN an."annex_id" IS NULL THEN c."overtime_limit_hours"
-            ELSE an."overtime_limit_hours" END AS overtime_limit_hours
+       COALESCE('annex ' || av."annex_number", 'contract') AS terms,
+       t."valid_from", t."valid_until",
+       t."employment_fraction", t."overtime_limit_hours"
 FROM "Availability" av
-JOIN "Contract" c ON c."contract_id" = av."contract_id"
-JOIN "Employee" e ON e."employee_id" = c."employee_id"
-LEFT JOIN LATERAL (
-    SELECT a.*
-    FROM "Annex" a
-    WHERE a."contract_id" = c."contract_id"
-      AND a."effective_from" <= av."available_from"::date
-    ORDER BY a."effective_from" DESC
-    LIMIT 1
-) an ON TRUE
+JOIN "Contract" c       ON c."contract_id" = av."contract_id"
+JOIN "Employee" e       ON e."employee_id" = c."employee_id"
+JOIN "contract_terms" t ON t."contract_id" = av."contract_id"
+                       AND t."annex_number" IS NOT DISTINCT FROM av."annex_number"
 WHERE c."contract_id" IN (SELECT id FROM demo_ids WHERE key IN ('anna_uop', 'anna_uz', 'jan_uop'))
 ORDER BY employee, av."available_from";
+
+\echo '--- Working time requirement (F38), week 30 March - 5 April: the annex takes effect on 1 April ---'
+-- Anna's employment contract splits into two rows with different fractions.
+-- 1 April: 16 h declared, 8 h counted (daily norm). The Saturday under the
+-- mandate contract counts only towards the mandate contract.
+SELECT e."first_name" || ' ' || e."last_name" AS employee,
+       CASE WHEN r."contract_id" = (SELECT id FROM demo_ids WHERE key = 'anna_uz')
+            THEN 'mandate' ELSE 'employment' END AS contract,
+       COALESCE('annex ' || r."annex_number", 'contract') AS terms,
+       r."first_day", r."last_day", r."employment_fraction", r."working_days",
+       r."required_hours", r."declared_hours", r."missing_hours",
+       CASE WHEN r."missing_hours" = 0 THEN 'met' ELSE 'not met' END AS requirement
+FROM "availability_requirement"('2026-03-30', '2026-04-05') r
+JOIN "Employee" e ON e."employee_id" = r."employee_id"
+WHERE r."contract_id" IN (SELECT id FROM demo_ids WHERE key IN ('anna_uop', 'anna_uz', 'jan_uop'))
+ORDER BY employee, contract, r."first_day";
 
 \echo '=== 4. Constraint tests: expect NOTICE messages starting with OK ==='
 -- Runs the statements in a subtransaction, checks deferred triggers, then undoes
@@ -191,59 +200,87 @@ DECLARE
     v_anna_uop INTEGER := (SELECT id FROM demo_ids WHERE key = 'anna_uop');
     v_anna_uz  INTEGER := (SELECT id FROM demo_ids WHERE key = 'anna_uz');
     v_jan_uop  INTEGER := (SELECT id FROM demo_ids WHERE key = 'jan_uop');
-    v_insert   TEXT := 'INSERT INTO "Availability" ("contract_id", "entered_by_account_id", '
-                    || '"available_from", "available_to", "available") VALUES (%s, %s, %L, %L, %L)';
+    -- annex_number goes through %L, so NULL becomes the SQL literal NULL.
+    v_insert   TEXT := 'INSERT INTO "Availability" ("contract_id", "annex_number", '
+                    || '"entered_by_account_id", "available_from", "available_to", "available") '
+                    || 'VALUES (%s, %L, %s, %L, %L, %L)';
+    v_annex_2  TEXT := 'INSERT INTO "Annex" ("contract_id", "annex_number", "signed_date", '
+                    || '"effective_from", "position_id", "employment_fraction", "end_date", '
+                    || '"overtime_limit_hours") VALUES (%s, 2, %L, %L, %s, 1.00, %L, 150)';
     v_shorten  TEXT;
+    v_take_over TEXT;
 BEGIN
-    v_shorten := format('INSERT INTO "Annex" ("contract_id", "annex_number", "signed_date", '
-                     || '"effective_from", "position_id", "employment_fraction", "end_date", '
-                     || '"overtime_limit_hours") VALUES (%s, 2, %L, %L, %s, 1.00, %L, 150)',
-                        v_anna_uop, '2026-04-20', '2026-05-01', v_position, '2026-05-31');
+    -- Annex 2 from 1 May ends the contract on 31 May, before Anna's 1 July declaration.
+    v_shorten := format(v_annex_2, v_anna_uop, '2026-04-20', '2026-05-01', v_position, '2026-05-31');
+    -- Annex 2 from 1 June keeps the end date of annex 1 and takes over its July.
+    v_take_over := format(v_annex_2, v_anna_uop, '2026-05-20', '2026-06-01', v_position, '2026-09-30');
 
     PERFORM pg_temp.expect('declaration under a non-existent contract', ARRAY[
-        format(v_insert, -1, v_account, '2026-03-03 08:00', '2026-03-03 10:00', TRUE)], '23503');
+        format(v_insert, -1, NULL, v_account, '2026-03-03 08:00', '2026-03-03 10:00', TRUE)], '23503');
 
     PERFORM pg_temp.expect('declaration before the contract starts', ARRAY[
-        format(v_insert, v_anna_uop, v_account, '2025-12-31 08:00', '2025-12-31 10:00', TRUE)], '23514');
+        format(v_insert, v_anna_uop, NULL, v_account, '2025-12-31 08:00', '2025-12-31 10:00', TRUE)], '23514');
 
-    PERFORM pg_temp.expect('declaration after the annex end date, before the contract end date', ARRAY[
-        format(v_insert, v_anna_uop, v_account, '2026-10-05 08:00', '2026-10-05 10:00', TRUE)], '23514');
+    PERFORM pg_temp.expect('declaration under the annex after its end date, before the contract end date', ARRAY[
+        format(v_insert, v_anna_uop, 1, v_account, '2026-10-05 08:00', '2026-10-05 10:00', TRUE)], '23514');
 
-    PERFORM pg_temp.expect('declaration on the last day of the annex, until midnight', ARRAY[
-        format(v_insert, v_anna_uop, v_account, '2026-09-30 18:00', '2026-10-01 00:00', TRUE)], NULL);
+    PERFORM pg_temp.expect('declaration under the annex on its last day, until midnight', ARRAY[
+        format(v_insert, v_anna_uop, 1, v_account, '2026-09-30 18:00', '2026-10-01 00:00', TRUE)], NULL);
 
     PERFORM pg_temp.expect('open-ended contract, declaration a year ahead', ARRAY[
-        format(v_insert, v_anna_uz, v_account, '2027-06-01 08:00', '2027-06-01 10:00', TRUE)], NULL);
+        format(v_insert, v_anna_uz, NULL, v_account, '2027-06-01 08:00', '2027-06-01 10:00', TRUE)], NULL);
 
-    PERFORM pg_temp.expect('annex shortens the contract below an existing declaration', ARRAY[
+    PERFORM pg_temp.expect('declaration under the contract terms after the annex took effect', ARRAY[
+        format(v_insert, v_anna_uop, NULL, v_account, '2026-05-04 08:00', '2026-05-04 10:00', TRUE)], '23514');
+
+    PERFORM pg_temp.expect('declaration under the annex before it takes effect', ARRAY[
+        format(v_insert, v_anna_uop, 1, v_account, '2026-03-10 08:00', '2026-03-10 10:00', TRUE)], '23514');
+
+    PERFORM pg_temp.expect('declaration spanning the day the annex takes effect (31 Mar 20:00 - 1 Apr 06:00)', ARRAY[
+        format(v_insert, v_anna_uop, NULL, v_account, '2026-03-31 20:00', '2026-04-01 06:00', TRUE)], '23514');
+
+    PERFORM pg_temp.expect('declaration under an annex that the contract does not have', ARRAY[
+        format(v_insert, v_jan_uop, 1, v_account, '2026-03-04 08:00', '2026-03-04 10:00', TRUE)], '23503');
+
+    PERFORM pg_temp.expect('new annex shortens the contract, a declaration of annex 1 is left after it', ARRAY[
         v_shorten], '23514');
 
-    PERFORM pg_temp.expect('annex shortens the contract and the declaration is removed in the same transaction', ARRAY[
+    PERFORM pg_temp.expect('new annex shortens the contract and the declaration is removed in the same transaction', ARRAY[
         v_shorten,
         format('DELETE FROM "Availability" WHERE "contract_id" = %s AND "available_from" = %L',
+               v_anna_uop, '2026-07-01 08:00')], NULL, FALSE);
+
+    PERFORM pg_temp.expect('new annex takes over July and the declaration is moved to it in the same transaction', ARRAY[
+        v_take_over,
+        format('UPDATE "Availability" SET "annex_number" = 2 WHERE "contract_id" = %s AND "available_from" = %L',
                v_anna_uop, '2026-07-01 08:00')], NULL, FALSE);
 
     PERFORM pg_temp.expect('contract start moved after an existing declaration', ARRAY[
         format('UPDATE "Contract" SET "start_date" = %L WHERE "contract_id" = %s',
                '2026-03-05', v_anna_uop)], '23514');
 
-    PERFORM pg_temp.expect('annex deleted, declarations still within the contract', ARRAY[
-        format('DELETE FROM "Annex" WHERE "annex_id" = %s', v_annex)], NULL);
+    PERFORM pg_temp.expect('deleting an annex that has declarations', ARRAY[
+        format('DELETE FROM "Annex" WHERE "annex_id" = %s', v_annex)], '23503');
+
+    PERFORM pg_temp.expect('annex deleted after its declarations are moved to the contract terms (same transaction)', ARRAY[
+        format('UPDATE "Availability" SET "annex_number" = NULL WHERE "contract_id" = %s AND "annex_number" = 1',
+               v_anna_uop),
+        format('DELETE FROM "Annex" WHERE "annex_id" = %s', v_annex)], NULL, FALSE);
 
     PERFORM pg_temp.expect('overlapping declarations under one contract (8-14 and 12-16)', ARRAY[
-        format(v_insert, v_anna_uop, v_account, '2026-03-02 12:00', '2026-03-02 16:00', TRUE)], '23P01');
+        format(v_insert, v_anna_uop, NULL, v_account, '2026-03-02 12:00', '2026-03-02 16:00', TRUE)], '23P01');
 
     PERFORM pg_temp.expect('adjacent declarations under one contract (8-14 and 14-16)', ARRAY[
-        format(v_insert, v_anna_uop, v_account, '2026-03-02 14:00', '2026-03-02 16:00', TRUE)], NULL);
+        format(v_insert, v_anna_uop, NULL, v_account, '2026-03-02 14:00', '2026-03-02 16:00', TRUE)], NULL);
 
     PERFORM pg_temp.expect('one person available under one contract, unavailable under another', ARRAY[
-        format(v_insert, v_anna_uz, v_account, '2026-03-02 10:00', '2026-03-02 12:00', FALSE)], '23P01');
+        format(v_insert, v_anna_uz, NULL, v_account, '2026-03-02 10:00', '2026-03-02 12:00', FALSE)], '23P01');
 
     PERFORM pg_temp.expect('one person available under both contracts at the same time', ARRAY[
-        format(v_insert, v_anna_uz, v_account, '2026-03-02 10:00', '2026-03-02 12:00', TRUE)], NULL);
+        format(v_insert, v_anna_uz, NULL, v_account, '2026-03-02 10:00', '2026-03-02 12:00', TRUE)], NULL);
 
     PERFORM pg_temp.expect('another person unavailable at the same time', ARRAY[
-        format(v_insert, v_jan_uop, v_account, '2026-03-02 10:00', '2026-03-02 12:00', FALSE)], NULL);
+        format(v_insert, v_jan_uop, NULL, v_account, '2026-03-02 10:00', '2026-03-02 12:00', FALSE)], NULL);
 
     PERFORM pg_temp.expect('negative overtime limit in a contract', ARRAY[
         format('UPDATE "Contract" SET "overtime_limit_hours" = -1 WHERE "contract_id" = %s',
