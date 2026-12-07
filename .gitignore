@@ -10,3 +10,5 @@ __pycache__/
 .~lock.*#
 
 .vscode
+# Database dumps made by the VS Code backup task
+backups/
