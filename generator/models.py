@@ -1,5 +1,5 @@
-from sqlalchemy import (Boolean, Column, Date, DateTime, ForeignKey, Integer,
-                        MetaData, Numeric, SmallInteger, String, Table, Text)
+from sqlalchemy import (Boolean, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint,
+                        Integer, MetaData, Numeric, SmallInteger, String, Table, Text)
 from sqlalchemy.orm import DeclarativeBase, relationship
 
 SCHEMA = "work_time"
@@ -216,8 +216,14 @@ class Assignment(Base):
 
 class Availability(Base):
     __tablename__ = "Availability"
+    # NULL annex_number = the declaration falls under the terms of the contract itself.
+    __table_args__ = (
+        ForeignKeyConstraint(["contract_id", "annex_number"],
+                             ["work_time.Annex.contract_id", "work_time.Annex.annex_number"]),
+    )
     availability_id = Column(Integer, primary_key=True)
     contract_id = Column(Integer, ForeignKey("work_time.Contract.contract_id"), nullable=False)
+    annex_number = Column(Integer)
     entered_by_account_id = Column(Integer, ForeignKey("work_time.Account.account_id"),
                                    nullable=False)
     available_from = Column(DateTime, nullable=False)

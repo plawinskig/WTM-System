@@ -134,6 +134,19 @@ def employment_fraction_on(employee, day):
     return fraction
 
 
+def annex_number_on(contract, day):
+    # The latest annex in force on the day decides the terms (F15);
+    # None means the terms of the contract itself.
+    latest = None
+    for annex in contract.annexes:
+        if annex.effective_from <= day:
+            if latest is None or annex.effective_from > latest.effective_from:
+                latest = annex
+    if latest is None:
+        return None
+    return latest.annex_number
+
+
 def overtime_limit_for(contract_type):
     if contract_type.startswith("Umowa o pracę"):
         return reference_data.EMPLOYMENT_OVERTIME_LIMIT_HOURS
@@ -579,14 +592,16 @@ def add_availability(committer, company, period):
             if day in chosen_days:
                 continue
             chosen_days.add(day)
-            # A declaration is made under a contract (class 8), so days outside
-            # every contract of the employee get none.
+            # A declaration is made under the terms of a contract or of its annex
+            # (class 8), so days outside every contract of the employee get none.
             contract = contract_on(employee, day)
             if contract is None:
                 continue
 
             can_work = random.random() < 0.4
-            committer.add(Availability(contract=contract, entered_by=employee.account,
+            committer.add(Availability(contract=contract,
+                                       annex_number=annex_number_on(contract, day),
+                                       entered_by=employee.account,
                                        available_from=at_time(day, 6),
                                        available_to=at_time(day, 22),
                                        available=can_work))
