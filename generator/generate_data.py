@@ -116,16 +116,27 @@ def hash_test_password():
     return "sha256$" + salt + "$" + digest
 
 
-def employment_fraction_on(employee, day):
+def contract_on(employee, day):
     for contract in employee.contracts:
-        contract_active = (contract.start_date <= day
-                           and (contract.end_date is None or day <= contract.end_date))
-        if contract_active:
-            fraction = contract.employment_fraction
-            for annex in contract.annexes:
-                if annex.effective_from <= day:
-                    fraction = annex.employment_fraction
-            return fraction
+        if contract.start_date <= day and (contract.end_date is None or day <= contract.end_date):
+            return contract
+    return None
+
+
+def employment_fraction_on(employee, day):
+    contract = contract_on(employee, day)
+    if contract is None:
+        return None
+    fraction = contract.employment_fraction
+    for annex in contract.annexes:
+        if annex.effective_from <= day:
+            fraction = annex.employment_fraction
+    return fraction
+
+
+def overtime_limit_for(contract_type):
+    if contract_type.startswith("Umowa o pracę"):
+        return reference_data.EMPLOYMENT_OVERTIME_LIMIT_HOURS
     return None
 
 
@@ -355,6 +366,7 @@ def add_contracts(session, ref, period, employee, position, hire_date, leave_dat
         contract = Contract(employee=employee, contract_type=ref["contract_types"][contract_type],
                             position=ref["positions"][position], conclusion_date=signed,
                             start_date=start, end_date=end, employment_fraction=fraction,
+                            overtime_limit_hours=overtime_limit_for(contract_type),
                             annexes=[])
         session.add(contract)
         last_contract = contract
@@ -371,7 +383,8 @@ def add_contracts(session, ref, period, employee, position, hire_date, leave_dat
                           signed_date=effective_from - timedelta(days=7),
                           effective_from=effective_from,
                           position=last_contract.position, employment_fraction=new_fraction,
-                          end_date=None)
+                          end_date=None,
+                          overtime_limit_hours=last_contract.overtime_limit_hours)
             session.add(annex)
 
 
@@ -566,9 +579,14 @@ def add_availability(committer, company, period):
             if day in chosen_days:
                 continue
             chosen_days.add(day)
+            # A declaration is made under a contract (class 8), so days outside
+            # every contract of the employee get none.
+            contract = contract_on(employee, day)
+            if contract is None:
+                continue
 
             can_work = random.random() < 0.4
-            committer.add(Availability(employee=employee, entered_by=employee.account,
+            committer.add(Availability(contract=contract, entered_by=employee.account,
                                        available_from=at_time(day, 6),
                                        available_to=at_time(day, 22),
                                        available=can_work))

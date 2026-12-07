@@ -15,7 +15,7 @@ Skrypt w Pythonie wypełnia bazę **ewidencja_czasu_pracy** (schemat `work_time`
 
 ## Uruchomienie
 
-Najpierw uruchom bazę i utwórz schemat – zob. [README.md](../README.md) w katalogu głównym. Hasło do bazy skrypt odczytuje z pliku `.env` w katalogu głównym repozytorium.
+Najpierw uruchom bazę, utwórz schemat i wykonaj migrację z zajęć 8 (`sql/06_modification_migration.sql`) – zob. [README.md](../README.md) w katalogu głównym. Generator zapisuje deklaracje dostępności w ramach umów i limit nadgodzin, więc bez migracji zakończy się błędem. Hasło do bazy skrypt odczytuje z pliku `.env` w katalogu głównym repozytorium.
 
 ```bash
 cd generator

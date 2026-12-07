@@ -20,6 +20,7 @@ W pliku `.env` ustaw własne hasło w `POSTGRES_PASSWORD`.
 docker compose up -d --wait
 docker compose exec -T postgres psql -U projektowaniebazdanych -d ewidencja_czasu_pracy -c 'DROP SCHEMA IF EXISTS work_time CASCADE;'
 docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U projektowaniebazdanych -d ewidencja_czasu_pracy < sql/01_schema.sql
+docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U projektowaniebazdanych -d ewidencja_czasu_pracy < sql/06_modification_migration.sql
 ```
 
 `DROP SCHEMA` usuwa schemat razem ze wszystkimi danymi, więc test zaczyna się od pustej bazy. Na nowej bazie to polecenie niczego nie usuwa.

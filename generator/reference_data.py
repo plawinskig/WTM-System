@@ -75,6 +75,10 @@ POSITIONS = {
     "Programista": "Tworzenie programów",
 }
 
+# Yearly overtime limit of employment contracts: the statutory default
+# (art. 151 § 3 of the Labour Code). Civil-law contracts get none (NULL).
+EMPLOYMENT_OVERTIME_LIMIT_HOURS = 150
+
 EMPLOYMENT_FRACTIONS = ["1.00", "1.00", "1.00", "1.00", "1.00", "1.00", "1.00",
                         "0.75", "0.50", "0.50"]
 

@@ -1,5 +1,5 @@
 from sqlalchemy import (Boolean, Column, Date, DateTime, ForeignKey, Integer,
-                        MetaData, Numeric, String, Table, Text)
+                        MetaData, Numeric, SmallInteger, String, Table, Text)
 from sqlalchemy.orm import DeclarativeBase, relationship
 
 SCHEMA = "work_time"
@@ -155,6 +155,7 @@ class Contract(Base):
     start_date = Column(Date, nullable=False)
     end_date = Column(Date)
     employment_fraction = Column(Numeric(3, 2), nullable=False)
+    overtime_limit_hours = Column(SmallInteger)
 
     employee = relationship("Employee", back_populates="contracts")
     contract_type = relationship("ContractType")
@@ -172,6 +173,7 @@ class Annex(Base):
     position_id = Column(Integer, ForeignKey("work_time.Position.position_id"), nullable=False)
     employment_fraction = Column(Numeric(3, 2), nullable=False)
     end_date = Column(Date)
+    overtime_limit_hours = Column(SmallInteger)
 
     contract = relationship("Contract", back_populates="annexes")
     position = relationship("Position")
@@ -215,14 +217,14 @@ class Assignment(Base):
 class Availability(Base):
     __tablename__ = "Availability"
     availability_id = Column(Integer, primary_key=True)
-    employee_id = Column(Integer, ForeignKey("work_time.Employee.employee_id"), nullable=False)
+    contract_id = Column(Integer, ForeignKey("work_time.Contract.contract_id"), nullable=False)
     entered_by_account_id = Column(Integer, ForeignKey("work_time.Account.account_id"),
                                    nullable=False)
     available_from = Column(DateTime, nullable=False)
     available_to = Column(DateTime, nullable=False)
     available = Column(Boolean, nullable=False)
 
-    employee = relationship("Employee")
+    contract = relationship("Contract")
     entered_by = relationship("Account")
 
 
