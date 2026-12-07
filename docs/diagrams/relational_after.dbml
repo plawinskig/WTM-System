@@ -1,0 +1,232 @@
+// Relational diagram after the class 8 modification (schema work_time).
+// Paste into https://dbdiagram.io to get a diagram in the same style as
+// docs/relational_diagram.png. Changed tables have an orange header.
+
+Table Branch {
+  branch_id integer [pk, increment]
+  name varchar(100) [not null]
+  city varchar(100) [not null]
+  address varchar(200) [not null]
+}
+
+Table Department {
+  department_id integer [pk, increment]
+  branch_id integer [not null]
+  name varchar(100) [not null]
+  indexes { (branch_id, name) [unique] }
+}
+
+Table Team {
+  team_id integer [pk, increment]
+  department_id integer [not null]
+  name varchar(100) [not null]
+  indexes { (department_id, name) [unique] }
+}
+
+Table Position {
+  position_id integer [pk, increment]
+  name varchar(100) [not null, unique]
+  description text
+}
+
+Table Zone {
+  zone_id integer [pk, increment]
+  branch_id integer [not null]
+  name varchar(100) [not null]
+  capacity integer [not null, note: 'CHECK capacity > 0']
+  indexes { (branch_id, name) [unique] }
+}
+
+Table ContractType {
+  contract_type_id integer [pk, increment]
+  name varchar(100) [not null, unique]
+  description text
+}
+
+Table AbsenceType {
+  absence_type_id integer [pk, increment]
+  name varchar(100) [not null, unique]
+}
+
+Table DayOff {
+  day_off_id integer [pk, increment]
+  date date [not null]
+  name varchar(100) [not null]
+  indexes { (date, name) [unique] }
+}
+
+Table Role {
+  role_id integer [pk, increment]
+  role_name varchar(100) [not null, unique]
+}
+
+Table Permission {
+  permission_id integer [pk, increment]
+  permission_name varchar(100) [not null, unique]
+  description text
+}
+
+Table Employee {
+  employee_id integer [pk, increment]
+  first_name varchar(100) [not null]
+  last_name varchar(100) [not null]
+  work_email varchar(100) [unique]
+  team_id integer [not null]
+  manager_id integer
+  archived boolean [not null, default: false]
+}
+
+Table Account {
+  account_id integer [pk, increment]
+  employee_id integer [not null, unique]
+  login varchar(100) [not null, unique]
+  password_hash varchar(255) [not null]
+  active boolean [not null, default: true]
+}
+
+Table AccountRole {
+  account_id integer [not null]
+  role_id integer [not null]
+  indexes { (account_id, role_id) [pk] }
+}
+
+Table RolePermission {
+  role_id integer [not null]
+  permission_id integer [not null]
+  indexes { (role_id, permission_id) [pk] }
+}
+
+Table BranchDayOff {
+  branch_id integer [not null]
+  day_off_id integer [not null]
+  indexes { (branch_id, day_off_id) [pk] }
+}
+
+Table Contract [headercolor: #E67E22] {
+  contract_id integer [pk, increment]
+  employee_id integer [not null]
+  contract_type_id integer [not null]
+  position_id integer [not null]
+  conclusion_date date [not null]
+  start_date date [not null]
+  end_date date
+  employment_fraction numeric(3,2) [not null]
+  overtime_limit_hours smallint [note: 'NOWE: roczny limit nadgodzin, NULL = brak nadgodzin, CHECK 0..416']
+}
+
+Table Annex [headercolor: #E67E22] {
+  annex_id integer [pk, increment]
+  contract_id integer [not null]
+  annex_number integer [not null]
+  signed_date date [not null]
+  effective_from date [not null]
+  position_id integer [not null]
+  employment_fraction numeric(3,2) [not null]
+  end_date date
+  overtime_limit_hours smallint [note: 'NOWE: limit nadgodzin po zmianie, CHECK 0..416']
+  indexes {
+    (contract_id, annex_number) [unique]
+    (contract_id, effective_from) [unique]
+  }
+}
+
+Table Schedule {
+  schedule_id integer [pk, increment]
+  department_id integer [not null]
+  period_from date [not null]
+  period_to date [not null]
+  version_number integer [not null]
+  status varchar(20) [not null, default: 'draft']
+  indexes { (department_id, period_from, period_to, version_number) [unique] }
+}
+
+Table Shift {
+  shift_id integer [pk, increment]
+  schedule_id integer [not null]
+  start_time timestamp [not null]
+  end_time timestamp [not null]
+}
+
+Table Assignment {
+  assignment_id integer [pk, increment]
+  shift_id integer [not null]
+  employee_id integer [not null]
+  zone_id integer [not null]
+  indexes { (shift_id, employee_id) [unique] }
+}
+
+Table Availability [headercolor: #E67E22] {
+  availability_id integer [pk, increment]
+  contract_id integer [not null, note: 'NOWE: zastępuje employee_id; EXCLUDE: brak nakładania się w umowie']
+  entered_by_account_id integer [not null]
+  available_from timestamp [not null]
+  available_to timestamp [not null]
+  available boolean [not null]
+  Note: 'Pracownik = Contract.employee_id. Trigger: deklaracja w okresie umowy (z aneksami), brak sprzecznych deklaracji jednej osoby.'
+}
+
+Table Absence {
+  absence_id integer [pk, increment]
+  employee_id integer [not null]
+  absence_type_id integer [not null]
+  entered_by_account_id integer [not null]
+  start_date date [not null]
+  end_date date [not null]
+  status varchar(20) [not null, default: 'registered']
+}
+
+Table Registration {
+  registration_id integer [pk, increment]
+  employee_id integer [not null]
+  shift_id integer
+  entered_by_account_id integer [not null]
+  event_type varchar(20) [not null]
+  event_time timestamp [not null]
+  entry_time timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  verification_status varchar(24) [not null, default: 'unverified']
+}
+
+Table Audit {
+  audit_id integer [pk, increment]
+  account_id integer
+  operation_time timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  operation_type varchar(100) [not null]
+  object_type varchar(100) [not null]
+  object_id integer [not null]
+  field_name varchar(100)
+  value_before text
+  value_after text
+  change_reason text
+}
+
+Ref: Department.branch_id > Branch.branch_id
+Ref: Team.department_id > Department.department_id
+Ref: Zone.branch_id > Branch.branch_id
+Ref: Employee.team_id > Team.team_id
+Ref: Employee.manager_id > Employee.employee_id [delete: set null, update: cascade]
+Ref: Account.employee_id - Employee.employee_id
+Ref: AccountRole.account_id > Account.account_id [delete: cascade, update: cascade]
+Ref: AccountRole.role_id > Role.role_id [delete: cascade, update: cascade]
+Ref: RolePermission.role_id > Role.role_id [delete: cascade, update: cascade]
+Ref: RolePermission.permission_id > Permission.permission_id [delete: cascade, update: cascade]
+Ref: BranchDayOff.branch_id > Branch.branch_id [delete: cascade, update: cascade]
+Ref: BranchDayOff.day_off_id > DayOff.day_off_id [delete: cascade, update: cascade]
+Ref: Contract.employee_id > Employee.employee_id [delete: restrict]
+Ref: Contract.contract_type_id > ContractType.contract_type_id
+Ref: Contract.position_id > Position.position_id
+Ref: Annex.contract_id > Contract.contract_id
+Ref: Annex.position_id > Position.position_id
+Ref: Schedule.department_id > Department.department_id
+Ref: Shift.schedule_id > Schedule.schedule_id
+Ref: Assignment.shift_id > Shift.shift_id
+Ref: Assignment.employee_id > Employee.employee_id [delete: restrict]
+Ref: Assignment.zone_id > Zone.zone_id
+Ref: Availability.contract_id > Contract.contract_id [delete: restrict, color: #E67E22]
+Ref: Availability.entered_by_account_id > Account.account_id
+Ref: Absence.employee_id > Employee.employee_id
+Ref: Absence.absence_type_id > AbsenceType.absence_type_id
+Ref: Absence.entered_by_account_id > Account.account_id
+Ref: Registration.employee_id > Employee.employee_id [delete: restrict]
+Ref: Registration.shift_id > Shift.shift_id
+Ref: Registration.entered_by_account_id > Account.account_id
+Ref: Audit.account_id > Account.account_id

@@ -1,0 +1,88 @@
+// Conceptual ER diagram after the class 8 modification.
+// Render: dot -Tpng -Gdpi=150 docs/diagrams/erd_conceptual_after.dot -o docs/Zajecia_8_diagram_ER.png
+graph ERD {
+    graph [fontname="DejaVu Sans", fontsize=11, nodesep=0.55, ranksep=0.85,
+           splines=true, pad=0.3, newrank=true];
+    node  [shape=box, style="rounded,filled", fillcolor="white", color="#555555",
+           fontname="DejaVu Sans", fontsize=11, margin="0.18,0.08"];
+    edge  [color="#888888", fontname="DejaVu Sans", fontsize=9, fontcolor="#333333",
+           labelfontsize=9, labelfontcolor="#1F4E79"];
+
+    // Changed entities
+    node [fillcolor="#FDEBD0", color="#E67E22", penwidth=2];
+    Contract     [label=<<b>Contract</b><br/><font point-size="9">(Umowa)</font><br/><font point-size="9" color="#B9551A">+ limit nadgodzin</font>>];
+    Annex        [label=<<b>Annex</b><br/><font point-size="9">(Aneks)</font><br/><font point-size="9" color="#B9551A">+ limit nadgodzin</font>>];
+    Availability [label=<<b>Availability</b><br/><font point-size="9">(Dostępność)</font><br/><font point-size="9" color="#B9551A">umowa zamiast pracownika</font>>];
+
+    // Unchanged entities
+    node [fillcolor="white", color="#555555", penwidth=1];
+    Branch       [label=<<b>Branch</b><br/><font point-size="9">(Oddział)</font>>];
+    DayOff       [label=<<b>DayOff</b><br/><font point-size="9">(Dzień wolny)</font>>];
+    Department   [label=<<b>Department</b><br/><font point-size="9">(Dział)</font>>];
+    Zone         [label=<<b>Zone</b><br/><font point-size="9">(Strefa)</font>>];
+    Team         [label=<<b>Team</b><br/><font point-size="9">(Zespół)</font>>];
+    Schedule     [label=<<b>Schedule</b><br/><font point-size="9">(Grafik)</font>>];
+    Shift        [label=<<b>Shift</b><br/><font point-size="9">(Zmiana)</font>>];
+    Assignment   [label=<<b>Assignment</b><br/><font point-size="9">(Przydział)</font>>];
+    Employee     [label=<<b>Employee</b><br/><font point-size="9">(Pracownik)</font>>];
+    Position     [label=<<b>Position</b><br/><font point-size="9">(Stanowisko)</font>>];
+    ContractType [label=<<b>ContractType</b><br/><font point-size="9">(Typ umowy)</font>>];
+    Account      [label=<<b>Account</b><br/><font point-size="9">(Konto)</font>>];
+    Audit        [label=<<b>Audit</b><br/><font point-size="9">(Audyt)</font>>];
+    Role         [label=<<b>Role</b><br/><font point-size="9">(Rola)</font>>];
+    Permission   [label=<<b>Permission</b><br/><font point-size="9">(Uprawnienie)</font>>];
+    Absence      [label=<<b>Absence</b><br/><font point-size="9">(Nieobecność)</font>>];
+    AbsenceType  [label=<<b>AbsenceType</b><br/><font point-size="9">(Typ nieobecności)</font>>];
+    Registration [label=<<b>Registration</b><br/><font point-size="9">(Rejestracja)</font>>];
+
+    // Organisation and planning
+    Branch     -- DayOff       [label="applies",    taillabel="1..*", headlabel="0..*"];
+    Branch     -- Department   [label="identifies", taillabel="1",    headlabel="0..*"];
+    Branch     -- Zone         [label="identifies", taillabel="1",    headlabel="0..*"];
+    Department -- Team         [label="organises",  taillabel="1",    headlabel="0..*"];
+    Department -- Schedule     [label="plans",      taillabel="1",    headlabel="0..*"];
+    Schedule   -- Shift        [label="identifies", taillabel="1",    headlabel="0..*"];
+    Team       -- Employee     [label="comprises",  taillabel="1",    headlabel="0..*"];
+    Employee   -- Employee     [label="manages",    taillabel="0..1", headlabel="0..*"];
+    Zone       -- Assignment   [label="concerns",   taillabel="1",    headlabel="0..*"];
+    Shift      -- Assignment   [label="concerns",   taillabel="1",    headlabel="0..*"];
+    Employee   -- Assignment   [label="concerns",   taillabel="1",    headlabel="0..*"];
+
+    // Employment
+    Employee     -- Contract   [label="owns",       taillabel="1", headlabel="0..*"];
+    Position     -- Contract   [label="specifies",  taillabel="1", headlabel="0..*"];
+    Position     -- Annex      [label="specifies",  taillabel="1", headlabel="0..*"];
+    ContractType -- Contract   [label="classifies", taillabel="1", headlabel="0..*"];
+    Contract     -- Annex      [label="overrides",  taillabel="1", headlabel="0..*"];
+
+    // The modification
+    Contract -- Availability [label=<<b>covers</b> (nowy)>, taillabel="1", headlabel="0..*",
+                              color="#E67E22", penwidth=2.5, fontcolor="#B9551A"];
+    Employee -- Availability [label="declares (usunięty)", style=dashed, color="#BBBBBB",
+                              fontcolor="#999999", constraint=false];
+
+    // Accounts, absences, time registration
+    Employee     -- Account      [label="has",        taillabel="1",    headlabel="0..1"];
+    Account      -- Availability [label="enters",     taillabel="1",    headlabel="0..*"];
+    Account      -- Audit        [label="creates",    taillabel="0..1", headlabel="0..*"];
+    Account      -- Role         [label="has",        taillabel="0..*", headlabel="0..*"];
+    Role         -- Permission   [label="grants",     taillabel="0..*", headlabel="0..*"];
+    Employee     -- Absence      [label="concerns",   taillabel="1",    headlabel="0..*"];
+    Account      -- Absence      [label="registers",  taillabel="1",    headlabel="0..*"];
+    AbsenceType  -- Absence      [label="classifies", taillabel="1",    headlabel="0..*"];
+    Employee     -- Registration [label="concerns",   taillabel="1",    headlabel="0..*"];
+    Account      -- Registration [label="enters",     taillabel="1",    headlabel="0..*"];
+    Shift        -- Registration [label="concerns",   taillabel="0..1", headlabel="0..*"];
+
+    // Legend
+    subgraph cluster_legend {
+        label="Legenda"; fontsize=10; color="#BBBBBB"; style="rounded";
+        node [shape=plaintext, style="", fillcolor="white", penwidth=0, fontsize=9];
+        legend [label=<
+            <table border="0" cellspacing="4">
+              <tr><td bgcolor="#FDEBD0" border="1" color="#E67E22" width="28"> </td><td align="left">encja ze zmienionymi atrybutami</td></tr>
+              <tr><td><font color="#E67E22"><b>━━━</b></font></td><td align="left">nowy związek</td></tr>
+              <tr><td><font color="#BBBBBB">╌╌╌</font></td><td align="left">usunięty związek</td></tr>
+            </table>>];
+    }
+}

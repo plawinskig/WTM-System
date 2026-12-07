@@ -126,44 +126,13 @@ erDiagram
 
 ### 2.3. Pełny diagram po modyfikacji
 
-Krotności odpowiadają diagramowi z rozdz. 2 (`||` = dokładnie 1, `|o` = 0..1, `}|` = 1..*, `o{` = 0..*).
+Krotności i nazwy związków odpowiadają diagramowi z rozdz. 2. Pomarańczowe są encje ze zmienionymi atrybutami i nowy związek. Przerywana linia oznacza usunięty związek.
 
-```mermaid
-erDiagram
-    Branch       }|--o{ DayOff       : applies
-    Branch       ||--o{ Department   : identifies
-    Branch       ||--o{ Zone         : identifies
-    Department   ||--o{ Team         : organises
-    Department   ||--o{ Schedule     : plans
-    Schedule     ||--o{ Shift        : identifies
-    Team         ||--o{ Employee     : comprises
-    Employee     |o--o{ Employee     : manages
+![Diagram obiektowo-związkowy po modyfikacji](Zajecia_8_diagram_ER.png)
 
-    Position     ||--o{ Contract     : specifies
-    Position     ||--o{ Annex        : specifies
-    ContractType ||--o{ Contract     : classifies
-    Employee     ||--o{ Contract     : owns
-    Contract     ||--o{ Annex        : overrides
-    Contract     ||--o{ Availability : covers
+Źródło diagramu: [`diagrams/erd_conceptual_after.dot`](diagrams/erd_conceptual_after.dot), renderowane poleceniem `dot -Tpng -Gdpi=110 docs/diagrams/erd_conceptual_after.dot -o docs/Zajecia_8_diagram_ER.png`.
 
-    Employee     ||--o{ Assignment   : concerns
-    Shift        ||--o{ Assignment   : concerns
-    Zone         ||--o{ Assignment   : concerns
-
-    Employee     ||--o| Account      : has
-    Account      ||--o{ Availability : enters
-    Account      |o--o{ Audit        : creates
-    Account      }o--o{ Role         : has
-    Role         }o--o{ Permission   : grants
-
-    Employee     ||--o{ Absence      : concerns
-    Account      ||--o{ Absence      : registers
-    AbsenceType  ||--o{ Absence      : classifies
-
-    Employee     ||--o{ Registration : concerns
-    Account      ||--o{ Registration : enters
-    Shift        |o--o{ Registration : concerns
-```
+Diagram relacji po modyfikacji, w tym samym stylu co `relational_diagram.png`, opisuje plik [`diagrams/relational_after.dbml`](diagrams/relational_after.dbml). Wystarczy wkleić go do dbdiagram.io. Zgodność schematu z modelem można też pokazać na żywej bazie: `sql/06_modification_schema.sql` wprowadza zmiany, a `sql/07_modification_tests.sql` uruchamia przypadki testowe z sekcji 5.7.
 
 ### 2.4. Uzasadnienie kierunku związku
 
@@ -479,7 +448,7 @@ W bazie wymuszamy natomiast dane wejściowe tej reguły: wymiar etatu (`ck_contr
 
 ### 5.7. Proponowane przypadki testowe
 
-Każdy test wykonujemy w transakcji zakończonej `ROLLBACK`, tak jak w `sql/02_integrity_tests.sql`. Triggery są odroczone, więc błąd z reguł a i b pojawi się przy `COMMIT` albo po `SET CONSTRAINTS ALL IMMEDIATE`.
+Testy są zaimplementowane w `sql/07_modification_tests.sql`. Każdy przypadek wypisuje `NOTICE: OK: …` albo `FAIL: …`, a całość jest wycofywana instrukcją `ROLLBACK`, tak jak w `sql/02_integrity_tests.sql`. Triggery są odroczone, więc skrypt po każdym przypadku wykonuje `SET CONSTRAINTS ALL IMMEDIATE`. Wyjątkiem jest test „w jednej transakcji”, w którym sprawdzenie następuje dopiero po obu poleceniach. Skrypt zawiera 18 przypadków: te z tabeli poniżej i kilka granicznych, np. deklarację do północy ostatniego dnia aneksu. Na PostgreSQL 17 wszystkie dały oczekiwany wynik.
 
 | Test | Oczekiwany wynik |
 |---|---|
