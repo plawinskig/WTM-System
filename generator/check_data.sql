@@ -63,7 +63,8 @@ WHERE ab.status = 'registered'
 SELECT a.employee_id, s.start_time, av.available_from, av.available_to
 FROM "Assignment" a
 JOIN "Shift" s         ON s.shift_id = a.shift_id
-JOIN "Availability" av ON av.employee_id = a.employee_id
+JOIN "Contract" c      ON c.employee_id = a.employee_id
+JOIN "Availability" av ON av.contract_id = c.contract_id
 WHERE av.available = FALSE
   AND s.start_time < av.available_to
   AND av.available_from < s.end_time;

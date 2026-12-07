@@ -11,9 +11,12 @@ SET LOCAL search_path TO work_time, public;
 -- second column and a B-tree is searched from the first one.
 CREATE INDEX IF NOT EXISTS "ix_assignment_employee"   ON "Assignment"   ("employee_id"); -- queries 8, 9, 10
 CREATE INDEX IF NOT EXISTS "ix_absence_employee"      ON "Absence"      ("employee_id"); -- query 8
-CREATE INDEX IF NOT EXISTS "ix_availability_employee" ON "Availability" ("employee_id"); -- query 8
 CREATE INDEX IF NOT EXISTS "ix_employee_team"         ON "Employee"     ("team_id");     -- queries 3, 8, 9
 CREATE INDEX IF NOT EXISTS "ix_shift_schedule"        ON "Shift"        ("schedule_id"); -- queries 8, 9
+-- ix_availability_employee (class 6) is gone with Availability.employee_id since the
+-- class 8 migration. Declarations of an employee are now found through
+-- ix_contract_employee_start and the GiST index of ex_availability_no_overlap,
+-- whose first column is contract_id.
 
 -- Speeds up query 10 (one employee's registrations), but query 15 also picks it to
 -- read the whole table in employee order and gets slower: see sql/EXPLAIN.md, 3.3.

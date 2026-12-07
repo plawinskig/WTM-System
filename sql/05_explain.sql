@@ -59,12 +59,14 @@ WITH params AS (
 ),
 employee_facts AS (
     SELECT employee.employee_id,
+           -- The end of a contract is decided by its latest annex (F15), see contract_effective_end.
            EXISTS (
                SELECT 1
                FROM "Contract" contract
                WHERE contract.employee_id = employee.employee_id
                  AND contract.start_date <= params.check_date
-                 AND (contract.end_date IS NULL OR contract.end_date >= params.check_date)) AS has_contract,
+                 AND (contract_effective_end(contract.contract_id) IS NULL
+                      OR contract_effective_end(contract.contract_id) >= params.check_date)) AS has_contract,
            (SELECT abt.name
             FROM "Absence" ab
             JOIN "AbsenceType" abt ON abt.absence_type_id = ab.absence_type_id
@@ -72,17 +74,21 @@ employee_facts AS (
               AND ab.status = 'registered'
               AND params.check_date BETWEEN ab.start_date AND ab.end_date
             LIMIT 1) AS absence_type,
+           -- Declarations are kept within their contract by a trigger, so one that
+           -- covers check_date belongs to a contract in force on that day.
            EXISTS (
                SELECT 1
                FROM "Availability" av
-               WHERE av.employee_id = employee.employee_id
+               JOIN "Contract" contract ON contract.contract_id = av.contract_id
+               WHERE contract.employee_id = employee.employee_id
                  AND av.available = FALSE
                  AND av.available_from < params.check_date + 1
                  AND av.available_to > params.check_date) AS declared_unavailable,
            EXISTS (
                SELECT 1
                FROM "Availability" av
-               WHERE av.employee_id = employee.employee_id
+               JOIN "Contract" contract ON contract.contract_id = av.contract_id
+               WHERE contract.employee_id = employee.employee_id
                  AND av.available = TRUE
                  AND av.available_from < params.check_date + 1
                  AND av.available_to > params.check_date) AS declared_available,
