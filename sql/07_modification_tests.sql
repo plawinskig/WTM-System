@@ -1,8 +1,3 @@
--- Class 8 modification: results on real data and constraint tests.
--- Run after 06_modification_migration.sql. Works on a database with generator data:
--- the test rows get their own tagged branch, team, employees and contracts.
--- Everything runs in one transaction ending with ROLLBACK, so the script can be
--- run again; each test prints NOTICE "OK: ..." or "FAIL: ...".
 
 \set ON_ERROR_STOP on
 SET search_path TO work_time, public;

@@ -1,18 +1,4 @@
--- Class 8 modification: availability declared under a contract + overtime limit.
--- Specification: docs/Zajecia_8_Modyfikacja_faza_logiczna.md, sections 3 and 5.
---
--- Migrates a database created with 01_schema.sql, with or without data:
---   1. Contract and Annex get overtime_limit_hours (150 h for employment
---      contracts, NULL for the others; an annex copies its contract's limit).
---   2. Every declaration gets the contract of its employee in force over the
---      whole declared period. Declarations without such a contract are written
---      to Audit and deleted.
---   3. Availability.employee_id is dropped (with its FK and ix_availability_employee),
---      then the new FK, EXCLUDE constraint, functions and triggers are added.
---
--- Dry run (everything is executed and reported, then rolled back):
---   psql -v dry_run=1 ... < sql/06_modification_migration.sql
--- Make a backup before the real run; the VS Code task "class8: migrate" does it.
+
 
 \set ON_ERROR_STOP on
 BEGIN;
