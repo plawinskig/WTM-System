@@ -249,7 +249,6 @@ WITH params AS (
 ),
 employee_facts AS (
     SELECT employee.employee_id,
-           -- The end of a contract is decided by its latest annex (F15), see contract_effective_end.
            EXISTS (
                SELECT 1
                FROM "Contract" contract
@@ -264,8 +263,6 @@ employee_facts AS (
               AND ab.status = 'registered'
               AND params.check_date BETWEEN ab.start_date AND ab.end_date
             LIMIT 1) AS absence_type,
-           -- Declarations are kept within their contract by a trigger, so one that
-           -- covers check_date belongs to a contract in force on that day.
            EXISTS (
                SELECT 1
                FROM "Availability" av
