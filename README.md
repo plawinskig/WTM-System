@@ -6,7 +6,7 @@ Projekt z przedmiotu „Projektowanie baz danych”: relacyjna baza danych syste
 
 | Ścieżka | Zawartość |
 |---|---|
-| `docs/` | dokumentacja projektu: rozdziały 1–5 (`project_chapters_1-5.pdf`), rozdziały 6–8 (`project_chapters_6-8.docx` i `.pdf`), diagram relacji (`relational_diagram.png`), wymagania prowadzącego (`course_requirements.pdf`), zajęcia 8: modyfikacja i scenariusz prezentacji (`Zajecia_8_*.md`), diagram ER po modyfikacji (`Zajecia_8_diagram_ER.png`) i źródła diagramów (`diagrams/`) |
+| `docs/` | dokumentacja projektu: rozdziały 1–5 (`project_chapters_1-5.pdf`), rozdziały 6–8 (`project_chapters_6-8.docx` i `.pdf`), diagram relacji (`relational_diagram.png`), wymagania prowadzącego (`course_requirements.pdf`), zajęcia 8: modyfikacja i scenariusz prezentacji (`Zajecia_8_*.md`), diagram ER po modyfikacji (`Zajecia_8_diagram_ER.png`) i źródła diagramów (`diagrams/`), zajęcia 9: aktualizacja raportów i weryfikacja danych (`Zajecia_9_Raporty_i_weryfikacja.md`) |
 | `sql/` | schemat bazy, testy więzów integralności, raporty i funkcje wyszukiwania ([opis](sql/REPORTS.md)), indeksy i analiza `EXPLAIN` ([opis](sql/EXPLAIN.md)), migracja starszej wersji schematu |
 | `sql/archive/` | schemat i testy sprzed rozdziału 8 – punkt wyjścia dla migracji |
 | `generator/` | generator danych (SQLAlchemy + Faker) i testy poprawności danych – [opis](generator/README.md) |
@@ -57,6 +57,7 @@ DROP SCHEMA IF EXISTS work_time CASCADE;
 | `sql/05_explain.sql` | przed `04_indexes.sql` i po nim – `EXPLAIN (ANALYZE, BUFFERS)` wybranych raportów i statystyki użycia indeksów. Opis i wyniki w [`sql/EXPLAIN.md`](sql/EXPLAIN.md). W pgAdmin pomiń linie zaczynające się od `\` |
 | `sql/06_modification_migration.sql` | zajęcia 8, po `01_schema.sql`, na pustej bazie albo z danymi: migracja „dostępność w ramach umowy + limit nadgodzin” (przypisanie deklaracji do umów, `EXCLUDE`, triggery). Z `-v dry_run=1` kończy się `ROLLBACK`. Uruchamia się raz; drugi raz odmówi. Opis: [`docs/Zajecia_8_Modyfikacja_faza_logiczna.md`](docs/Zajecia_8_Modyfikacja_faza_logiczna.md), sekcja 6 |
 | `sql/07_modification_tests.sql` | po `06_modification_migration.sql`: wyniki migracji i 18 testów więzów w transakcji zakończonej `ROLLBACK`. Wymaga `psql` |
+| `sql/08_data_verification.sql` | zajęcia 9, po `06_modification_migration.sql`: 7 sprawdzeń spójności danych (wynik OK/FAIL) i uzgodnienie deklaracji z wpisami Audit z migracji. Tylko `SELECT`, wymaga `psql`. Opis: [`docs/Zajecia_9_Raporty_i_weryfikacja.md`](docs/Zajecia_9_Raporty_i_weryfikacja.md) |
 | `sql/migrate_integrity_constraints.sql` | tylko na bazie utworzonej z `sql/archive/schema_before_migration.sql` – dodaje akcje referencyjne bez utraty danych. Na bazie z `01_schema.sql` nie jest potrzebna |
 | `sql/archive/` | `schema_before_migration.sql` i `tests_before_migration.sql` – stan sprzed rozdziału 8 |
 

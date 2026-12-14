@@ -521,3 +521,5 @@ Nowa baza od zera: `01_schema.sql` → `06_modification_migration.sql` (na puste
 
 1. **Raport nadgodzin (F37)** na bazie raportów nr 10 i 11 (czas planowany i zarejestrowany), z normą wyliczaną z etatu obowiązującego w danym dniu i dni wolnych oddziału.
 2. **Porównanie planów EXPLAIN raportu nr 8** przed migracją i po niej. Sprawdzi, ile kosztuje dodatkowe złączenie z Contract (sekcja 4.2).
+
+Zrealizowane: [Zajecia_9_Raporty_i_weryfikacja.md](Zajecia_9_Raporty_i_weryfikacja.md) (raport 19 i sekcja 4).

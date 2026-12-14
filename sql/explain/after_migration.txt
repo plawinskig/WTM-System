@@ -1,0 +1,746 @@
+SET
+=== Query 7: zone utilisation in the current month ===
+                                                                                                        QUERY PLAN                                                                                                        
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=24711.88..24833.10 rows=48488 width=132) (actual time=49.666..49.683 rows=555 loops=1)
+   Sort Key: (round(((100.0 * avg((count(*)))) / (zone.capacity)::numeric), 1)) DESC NULLS LAST, branch.name, zone.name
+   Sort Method: quicksort  Memory: 74kB
+   Buffers: shared hit=2397
+   ->  GroupAggregate  (cost=15438.26..17620.22 rows=48488 width=132) (actual time=49.028..49.219 rows=555 loops=1)
+         Group Key: branch.name, zone.zone_id
+         Buffers: shared hit=2391
+         ->  Sort  (cost=15438.26..15559.48 rows=48488 width=60) (actual time=49.018..49.037 rows=555 loops=1)
+               Sort Key: branch.name, zone.zone_id
+               Sort Method: quicksort  Memory: 60kB
+               Buffers: shared hit=2391
+               ->  Hash Join  (cost=8611.46..9841.10 rows=48488 width=60) (actual time=48.370..48.454 rows=555 loops=1)
+                     Hash Cond: (zone.branch_id = branch.branch_id)
+                     Buffers: shared hit=2388
+                     ->  Hash Right Join  (cost=8606.67..9704.68 rows=48488 width=45) (actual time=48.315..48.352 rows=555 loops=1)
+                           Hash Cond: (assignment.zone_id = zone.zone_id)
+                           Buffers: shared hit=2386
+                           ->  HashAggregate  (cost=8589.18..9074.06 rows=48488 width=20) (actual time=48.168..48.171 rows=0 loops=1)
+                                 Group Key: assignment.zone_id, shift.start_time
+                                 Batches: 1  Memory Usage: 1561kB
+                                 Buffers: shared hit=2381
+                                 ->  Hash Join  (cost=1275.74..8225.52 rows=48488 width=12) (actual time=48.044..48.047 rows=0 loops=1)
+                                       Hash Cond: (shift.schedule_id = sch.schedule_id)
+                                       Buffers: shared hit=2381
+                                       ->  Hash Join  (cost=1242.45..7990.37 rows=76628 width=16) (actual time=3.594..44.039 rows=95638 loops=1)
+                                             Hash Cond: (assignment.shift_id = shift.shift_id)
+                                             Buffers: shared hit=2372
+                                             ->  Seq Scan on "Assignment" assignment  (cost=0.00..5765.47 rows=374247 width=8) (actual time=0.003..12.664 rows=374247 loops=1)
+                                                   Buffers: shared hit=2023
+                                             ->  Hash  (cost=1060.32..1060.32 rows=14570 width=16) (actual time=3.485..3.486 rows=14340 loops=1)
+                                                   Buckets: 16384  Batches: 1  Memory Usage: 801kB
+                                                   Buffers: shared hit=349
+                                                   ->  Bitmap Heap Scan on "Shift" shift  (cost=205.65..1060.32 rows=14570 width=16) (actual time=0.423..1.950 rows=14340 loops=1)
+                                                         Recheck Cond: ((start_time >= date_trunc('month'::text, LOCALTIMESTAMP)) AND (start_time < (date_trunc('month'::text, LOCALTIMESTAMP) + '1 mon'::interval)))
+                                                         Heap Blocks: exact=335
+                                                         Buffers: shared hit=349
+                                                         ->  Bitmap Index Scan on ix_shift_start_time  (cost=0.00..202.01 rows=14570 width=0) (actual time=0.381..0.381 rows=14340 loops=1)
+                                                               Index Cond: ((start_time >= date_trunc('month'::text, LOCALTIMESTAMP)) AND (start_time < (date_trunc('month'::text, LOCALTIMESTAMP) + '1 mon'::interval)))
+                                                               Buffers: shared hit=14
+                                       ->  Hash  (cost=23.88..23.88 rows=753 width=4) (actual time=0.190..0.191 rows=753 loops=1)
+                                             Buckets: 1024  Batches: 1  Memory Usage: 35kB
+                                             Buffers: shared hit=9
+                                             ->  Seq Scan on "Schedule" sch  (cost=0.00..23.88 rows=753 width=4) (actual time=0.006..0.119 rows=753 loops=1)
+                                                   Filter: ((status)::text = 'published'::text)
+                                                   Rows Removed by Filter: 437
+                                                   Buffers: shared hit=9
+                           ->  Hash  (cost=10.55..10.55 rows=555 width=29) (actual time=0.133..0.134 rows=555 loops=1)
+                                 Buckets: 1024  Batches: 1  Memory Usage: 42kB
+                                 Buffers: shared hit=5
+                                 ->  Seq Scan on "Zone" zone  (cost=0.00..10.55 rows=555 width=29) (actual time=0.005..0.052 rows=555 loops=1)
+                                       Buffers: shared hit=5
+                     ->  Hash  (cost=3.24..3.24 rows=124 width=23) (actual time=0.043..0.043 rows=124 loops=1)
+                           Buckets: 1024  Batches: 1  Memory Usage: 15kB
+                           Buffers: shared hit=2
+                           ->  Seq Scan on "Branch" branch  (cost=0.00..3.24 rows=124 width=23) (actual time=0.012..0.021 rows=124 loops=1)
+                                 Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=422
+ Planning Time: 1.539 ms
+ Execution Time: 50.724 ms
+(60 rows)
+
+=== Query 8: can an employee of the department be assigned on a given day ===
+                                                                                                                                                                                                                              QUERY PLAN                                                                                                                                                                                                                              
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=36853.74..36853.80 rows=24 width=78) (actual time=10.320..10.335 rows=40 loops=1)
+   Sort Key: (CASE WHEN (NOT EXISTS(SubPlan 4)) THEN 'no_contract'::text WHEN ((SubPlan 5) IS NOT NULL) THEN ('absent: '::text || ((SubPlan 6))::text) WHEN EXISTS(SubPlan 7) THEN 'declared_unavailable'::text WHEN ((SubPlan 8) IS NOT NULL) THEN ('already_assigned '::text || (SubPlan 9)) WHEN EXISTS(SubPlan 10) THEN 'declared_available'::text ELSE 'no_declaration'::text END), ((((employee.first_name)::text || ' '::text) || (employee.last_name)::text))
+   Sort Method: quicksort  Memory: 27kB
+   Buffers: shared hit=12075
+   CTE params
+     ->  Seq Scan on "Department" department_1  (cost=193.21..250.89 rows=1 width=8) (actual time=1.497..1.507 rows=1 loops=1)
+           Filter: (department_id = (InitPlan 2).col1)
+           Rows Removed by Filter: 250
+           Buffers: shared hit=92
+           InitPlan 2
+             ->  Limit  (cost=193.21..193.21 rows=1 width=12) (actual time=1.424..1.427 rows=1 loops=1)
+                   Buffers: shared hit=74
+                   ->  Sort  (cost=193.21..193.84 rows=251 width=12) (actual time=1.423..1.426 rows=1 loops=1)
+                         Sort Key: (count(*)) DESC, team_1.department_id
+                         Sort Method: top-N heapsort  Memory: 25kB
+                         Buffers: shared hit=74
+                         ->  HashAggregate  (cost=189.45..191.96 rows=251 width=12) (actual time=1.377..1.394 rows=251 loops=1)
+                               Group Key: team_1.department_id
+                               Batches: 1  Memory Usage: 45kB
+                               Buffers: shared hit=71
+                               ->  Hash Join  (cost=15.32..159.94 rows=5901 width=4) (actual time=0.080..0.929 rows=5901 loops=1)
+                                     Hash Cond: (employee_2.team_id = team_1.team_id)
+                                     Buffers: shared hit=71
+                                     ->  Seq Scan on "Employee" employee_2  (cost=0.00..129.00 rows=5901 width=4) (actual time=0.004..0.405 rows=5901 loops=1)
+                                           Filter: (NOT archived)
+                                           Rows Removed by Filter: 299
+                                           Buffers: shared hit=67
+                                     ->  Hash  (cost=9.03..9.03 rows=503 width=8) (actual time=0.069..0.069 rows=503 loops=1)
+                                           Buckets: 1024  Batches: 1  Memory Usage: 28kB
+                                           Buffers: shared hit=4
+                                           ->  Seq Scan on "Team" team_1  (cost=0.00..9.03 rows=503 width=8) (actual time=0.003..0.027 rows=503 loops=1)
+                                                 Buffers: shared hit=4
+           SubPlan 1
+             ->  Aggregate  (cost=52.53..52.54 rows=1 width=4) (actual time=0.066..0.068 rows=1 loops=1)
+                   Buffers: shared hit=16
+                   ->  Nested Loop  (cost=4.61..52.40 rows=25 width=8) (actual time=0.056..0.064 rows=36 loops=1)
+                         Buffers: shared hit=16
+                         ->  Bitmap Heap Scan on "Schedule" sch  (cost=4.32..12.39 rows=4 width=4) (actual time=0.012..0.013 rows=4 loops=1)
+                               Recheck Cond: (department_id = department_1.department_id)
+                               Filter: ((status)::text <> 'archived'::text)
+                               Rows Removed by Filter: 1
+                               Heap Blocks: exact=1
+                               Buffers: shared hit=3
+                               ->  Bitmap Index Scan on uq_schedule_version  (cost=0.00..4.31 rows=5 width=0) (actual time=0.008..0.008 rows=5 loops=1)
+                                     Index Cond: (department_id = department_1.department_id)
+                                     Buffers: shared hit=2
+                         ->  Index Scan using ix_shift_schedule on "Shift" shift  (cost=0.29..9.94 rows=6 width=12) (actual time=0.010..0.011 rows=9 loops=4)
+                               Index Cond: (schedule_id = sch.schedule_id)
+                               Filter: (start_time >= ((LOCALTIMESTAMP)::date + 1))
+                               Rows Removed by Filter: 66
+                               Buffers: shared hit=13
+   ->  Nested Loop  (cost=4.89..36602.30 rows=24 width=78) (actual time=2.150..10.282 rows=40 loops=1)
+         Buffers: shared hit=12075
+         ->  Nested Loop  (cost=4.60..16.05 rows=24 width=22) (actual time=1.539..1.592 rows=40 loops=1)
+               Buffers: shared hit=137
+               ->  Nested Loop  (cost=4.32..13.61 rows=2 width=22) (actual time=1.534..1.554 rows=2 loops=1)
+                     Buffers: shared hit=97
+                     ->  Nested Loop  (cost=0.03..5.52 rows=1 width=22) (actual time=1.529..1.546 rows=1 loops=1)
+                           Buffers: shared hit=94
+                           ->  Hash Join  (cost=0.03..5.49 rows=1 width=14) (actual time=1.528..1.544 rows=1 loops=1)
+                                 Hash Cond: (department.department_id = params.department_id)
+                                 Buffers: shared hit=94
+                                 ->  Seq Scan on "Department" department  (cost=0.00..4.51 rows=251 width=14) (actual time=0.005..0.015 rows=251 loops=1)
+                                       Buffers: shared hit=2
+                                 ->  Hash  (cost=0.02..0.02 rows=1 width=8) (actual time=1.505..1.506 rows=1 loops=1)
+                                       Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                       Buffers: shared hit=92
+                                       ->  CTE Scan on params  (cost=0.00..0.02 rows=1 width=8) (actual time=1.498..1.503 rows=1 loops=1)
+                                             Buffers: shared hit=92
+                           ->  CTE Scan on params params_1  (cost=0.00..0.02 rows=1 width=8) (actual time=0.000..0.001 rows=1 loops=1)
+                     ->  Bitmap Heap Scan on "Team" team  (cost=4.29..8.07 rows=2 width=8) (actual time=0.004..0.006 rows=2 loops=1)
+                           Recheck Cond: (department_id = params_1.department_id)
+                           Heap Blocks: exact=1
+                           Buffers: shared hit=3
+                           ->  Bitmap Index Scan on uq_team_department_name  (cost=0.00..4.29 rows=2 width=0) (actual time=0.003..0.003 rows=2 loops=1)
+                                 Index Cond: (department_id = params_1.department_id)
+                                 Buffers: shared hit=2
+               ->  Index Scan using ix_employee_team on "Employee" employee_1  (cost=0.28..1.10 rows=12 width=8) (actual time=0.004..0.016 rows=20 loops=2)
+                     Index Cond: (team_id = team.team_id)
+                     Filter: (NOT archived)
+                     Rows Removed by Filter: 0
+                     Buffers: shared hit=40
+         ->  Index Scan using "Employee_pkey" on "Employee" employee  (cost=0.28..0.36 rows=1 width=18) (actual time=0.001..0.001 rows=1 loops=40)
+               Index Cond: (employee_id = employee_1.employee_id)
+               Buffers: shared hit=120
+         SubPlan 4
+           ->  Index Scan using ix_contract_employee_start on "Contract" contract  (cost=0.29..8.81 rows=1 width=0) (actual time=0.043..0.043 rows=1 loops=40)
+                 Index Cond: ((employee_id = employee_1.employee_id) AND (start_date <= params_1.check_date))
+                 Filter: ((contract_effective_end(contract_id) IS NULL) OR (contract_effective_end(contract_id) >= params_1.check_date))
+                 Rows Removed by Filter: 2
+                 Buffers: shared hit=1468
+         SubPlan 5
+           ->  Limit  (cost=4.30..12.44 rows=1 width=19) (actual time=0.003..0.003 rows=0 loops=40)
+                 Buffers: shared hit=116
+                 ->  Nested Loop  (cost=4.30..12.44 rows=1 width=19) (actual time=0.003..0.003 rows=0 loops=40)
+                       Join Filter: (abt.absence_type_id = ab.absence_type_id)
+                       Buffers: shared hit=116
+                       ->  Bitmap Heap Scan on "Absence" ab  (cost=4.30..11.26 rows=1 width=4) (actual time=0.002..0.002 rows=0 loops=40)
+                             Recheck Cond: (employee_id = employee_1.employee_id)
+                             Filter: ((params_1.check_date >= start_date) AND (params_1.check_date <= end_date) AND ((status)::text = 'registered'::text))
+                             Rows Removed by Filter: 1
+                             Heap Blocks: exact=33
+                             Buffers: shared hit=113
+                             ->  Bitmap Index Scan on ix_absence_employee  (cost=0.00..4.30 rows=2 width=0) (actual time=0.001..0.001 rows=2 loops=40)
+                                   Index Cond: (employee_id = employee_1.employee_id)
+                                   Buffers: shared hit=80
+                       ->  Seq Scan on "AbsenceType" abt  (cost=0.00..1.08 rows=8 width=23) (actual time=0.002..0.002 rows=1 loops=3)
+                             Buffers: shared hit=3
+         SubPlan 6
+           ->  Limit  (cost=4.30..12.44 rows=1 width=19) (actual time=0.003..0.003 rows=1 loops=3)
+                 Buffers: shared hit=12
+                 ->  Nested Loop  (cost=4.30..12.44 rows=1 width=19) (actual time=0.003..0.003 rows=1 loops=3)
+                       Join Filter: (abt_1.absence_type_id = ab_1.absence_type_id)
+                       Buffers: shared hit=12
+                       ->  Bitmap Heap Scan on "Absence" ab_1  (cost=4.30..11.26 rows=1 width=4) (actual time=0.002..0.002 rows=1 loops=3)
+                             Recheck Cond: (employee_id = employee_1.employee_id)
+                             Filter: ((params_1.check_date >= start_date) AND (params_1.check_date <= end_date) AND ((status)::text = 'registered'::text))
+                             Rows Removed by Filter: 0
+                             Heap Blocks: exact=3
+                             Buffers: shared hit=9
+                             ->  Bitmap Index Scan on ix_absence_employee  (cost=0.00..4.30 rows=2 width=0) (actual time=0.001..0.001 rows=2 loops=3)
+                                   Index Cond: (employee_id = employee_1.employee_id)
+                                   Buffers: shared hit=6
+                       ->  Seq Scan on "AbsenceType" abt_1  (cost=0.00..1.08 rows=8 width=23) (actual time=0.000..0.000 rows=1 loops=3)
+                             Buffers: shared hit=3
+         SubPlan 7
+           ->  Nested Loop  (cost=4.58..47.45 rows=1 width=0) (actual time=0.013..0.013 rows=0 loops=37)
+                 Buffers: shared hit=338
+                 ->  Index Scan using ix_contract_employee_start on "Contract" contract_1  (cost=0.29..12.55 rows=3 width=4) (actual time=0.001..0.001 rows=3 loops=37)
+                       Index Cond: (employee_id = employee_1.employee_id)
+                       Buffers: shared hit=112
+                 ->  Bitmap Heap Scan on "Availability" av  (cost=4.29..11.62 rows=1 width=4) (actual time=0.004..0.004 rows=0 loops=99)
+                       Recheck Cond: (contract_id = contract_1.contract_id)
+                       Filter: ((NOT available) AND (available_to > params_1.check_date) AND (available_from < (params_1.check_date + 1)))
+                       Rows Removed by Filter: 1
+                       Heap Blocks: exact=28
+                       Buffers: shared hit=226
+                       ->  Bitmap Index Scan on ex_availability_no_overlap  (cost=0.00..4.29 rows=2 width=0) (actual time=0.004..0.004 rows=1 loops=99)
+                             Index Cond: (contract_id = contract_1.contract_id)
+                             Buffers: shared hit=198
+         SubPlan 8
+           ->  Limit  (cost=243.07..697.73 rows=1 width=32) (actual time=0.103..0.103 rows=1 loops=37)
+                 Buffers: shared hit=5991
+                 ->  Nested Loop  (cost=243.07..697.73 rows=1 width=32) (actual time=0.103..0.103 rows=1 loops=37)
+                       Buffers: shared hit=5991
+                       ->  Hash Join  (cost=242.80..697.26 rows=1 width=20) (actual time=0.100..0.100 rows=1 loops=37)
+                             Hash Cond: (shift_1.shift_id = assignment.shift_id)
+                             Buffers: shared hit=5907
+                             ->  Bitmap Heap Scan on "Shift" shift_1  (cost=7.94..461.47 rows=356 width=24) (actual time=0.018..0.069 rows=331 loops=37)
+                                   Recheck Cond: ((start_time >= params_1.check_date) AND (start_time < (params_1.check_date + 1)))
+                                   Heap Blocks: exact=5209
+                                   Buffers: shared hit=5286
+                                   ->  Bitmap Index Scan on ix_shift_start_time  (cost=0.00..7.86 rows=356 width=0) (actual time=0.010..0.010 rows=598 loops=37)
+                                         Index Cond: ((start_time >= params_1.check_date) AND (start_time < (params_1.check_date + 1)))
+                                         Buffers: shared hit=77
+                             ->  Hash  (cost=234.02..234.02 rows=67 width=4) (actual time=0.017..0.017 rows=69 loops=37)
+                                   Buckets: 1024  Batches: 1  Memory Usage: 12kB
+                                   Buffers: shared hit=621
+                                   ->  Bitmap Heap Scan on "Assignment" assignment  (cost=4.94..234.02 rows=67 width=4) (actual time=0.004..0.012 rows=69 loops=37)
+                                         Recheck Cond: (employee_id = employee_1.employee_id)
+                                         Heap Blocks: exact=510
+                                         Buffers: shared hit=621
+                                         ->  Bitmap Index Scan on ix_assignment_employee  (cost=0.00..4.92 rows=67 width=0) (actual time=0.003..0.003 rows=69 loops=37)
+                                               Index Cond: (employee_id = employee_1.employee_id)
+                                               Buffers: shared hit=111
+                       ->  Index Scan using "Schedule_pkey" on "Schedule" sch_1  (cost=0.28..0.47 rows=1 width=4) (actual time=0.001..0.001 rows=1 loops=28)
+                             Index Cond: (schedule_id = shift_1.schedule_id)
+                             Filter: ((status)::text <> 'archived'::text)
+                             Buffers: shared hit=84
+         SubPlan 9
+           ->  Limit  (cost=243.07..697.73 rows=1 width=32) (actual time=0.082..0.082 rows=1 loops=28)
+                 Buffers: shared hit=3813
+                 ->  Nested Loop  (cost=243.07..697.73 rows=1 width=32) (actual time=0.082..0.082 rows=1 loops=28)
+                       Buffers: shared hit=3813
+                       ->  Hash Join  (cost=242.80..697.26 rows=1 width=20) (actual time=0.080..0.080 rows=1 loops=28)
+                             Hash Cond: (shift_2.shift_id = assignment_1.shift_id)
+                             Buffers: shared hit=3729
+                             ->  Bitmap Heap Scan on "Shift" shift_2  (cost=7.94..461.47 rows=356 width=24) (actual time=0.016..0.053 rows=267 loops=28)
+                                   Recheck Cond: ((start_time >= params_1.check_date) AND (start_time < (params_1.check_date + 1)))
+                                   Heap Blocks: exact=3192
+                                   Buffers: shared hit=3248
+                                   ->  Bitmap Index Scan on ix_shift_start_time  (cost=0.00..7.86 rows=356 width=0) (actual time=0.009..0.009 rows=598 loops=28)
+                                         Index Cond: ((start_time >= params_1.check_date) AND (start_time < (params_1.check_date + 1)))
+                                         Buffers: shared hit=56
+                             ->  Hash  (cost=234.02..234.02 rows=67 width=4) (actual time=0.015..0.015 rows=74 loops=28)
+                                   Buckets: 1024  Batches: 1  Memory Usage: 12kB
+                                   Buffers: shared hit=481
+                                   ->  Bitmap Heap Scan on "Assignment" assignment_1  (cost=4.94..234.02 rows=67 width=4) (actual time=0.003..0.011 rows=74 loops=28)
+                                         Recheck Cond: (employee_id = employee_1.employee_id)
+                                         Heap Blocks: exact=397
+                                         Buffers: shared hit=481
+                                         ->  Bitmap Index Scan on ix_assignment_employee  (cost=0.00..4.92 rows=67 width=0) (actual time=0.002..0.002 rows=74 loops=28)
+                                               Index Cond: (employee_id = employee_1.employee_id)
+                                               Buffers: shared hit=84
+                       ->  Index Scan using "Schedule_pkey" on "Schedule" sch_2  (cost=0.28..0.47 rows=1 width=4) (actual time=0.001..0.001 rows=1 loops=28)
+                             Index Cond: (schedule_id = shift_2.schedule_id)
+                             Filter: ((status)::text <> 'archived'::text)
+                             Buffers: shared hit=84
+         SubPlan 10
+           ->  Nested Loop  (cost=4.58..47.45 rows=1 width=0) (actual time=0.013..0.013 rows=0 loops=9)
+                 Buffers: shared hit=80
+                 ->  Index Scan using ix_contract_employee_start on "Contract" contract_2  (cost=0.29..12.55 rows=3 width=4) (actual time=0.001..0.001 rows=3 loops=9)
+                       Index Cond: (employee_id = employee_1.employee_id)
+                       Buffers: shared hit=27
+                 ->  Bitmap Heap Scan on "Availability" av_1  (cost=4.29..11.62 rows=1 width=4) (actual time=0.004..0.004 rows=0 loops=24)
+                       Recheck Cond: (contract_id = contract_2.contract_id)
+                       Filter: (available AND (available_to > params_1.check_date) AND (available_from < (params_1.check_date + 1)))
+                       Rows Removed by Filter: 0
+                       Heap Blocks: exact=5
+                       Buffers: shared hit=53
+                       ->  Bitmap Index Scan on ex_availability_no_overlap  (cost=0.00..4.29 rows=2 width=0) (actual time=0.003..0.003 rows=0 loops=24)
+                             Index Cond: (contract_id = contract_2.contract_id)
+                             Buffers: shared hit=48
+ Planning:
+   Buffers: shared hit=508
+ Planning Time: 1.721 ms
+ Execution Time: 10.879 ms
+(217 rows)
+
+=== Query 9: readiness of the draft schedules for next month ===
+                                                                                      QUERY PLAN                                                                                       
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=11208476.19..11208654.09 rows=71159 width=117) (actual time=463.648..463.664 rows=251 loops=1)
+   Sort Key: (count(*) FILTER (WHERE ((count(assignment.assignment_id)) = 0))) DESC, branch.name, department.name
+   Sort Method: quicksort  Memory: 52kB
+   Buffers: shared hit=68772
+   ->  GroupAggregate  (cost=20130.08..11198362.72 rows=71159 width=117) (actual time=406.928..463.331 rows=251 loops=1)
+         Group Key: branch.name, department.department_id, sch.schedule_id
+         Buffers: shared hit=68772
+         ->  Sort  (cost=20130.08..20307.98 rows=71159 width=53) (actual time=406.716..408.509 rows=14340 loops=1)
+               Sort Key: branch.name, department.department_id, sch.schedule_id
+               Sort Method: quicksort  Memory: 1428kB
+               Buffers: shared hit=2499
+               ->  Hash Join  (cost=9968.84..11962.61 rows=71159 width=53) (actual time=389.445..394.711 rows=14340 loops=1)
+                     Hash Cond: (department.branch_id = branch.branch_id)
+                     Buffers: shared hit=2499
+                     ->  Hash Join  (cost=9964.05..11764.64 rows=71159 width=38) (actual time=59.273..63.567 rows=14340 loops=1)
+                           Hash Cond: (sch.department_id = department.department_id)
+                           Buffers: shared hit=2497
+                           ->  Hash Join  (cost=9956.40..11567.04 rows=71159 width=24) (actual time=59.216..62.410 rows=14340 loops=1)
+                                 Hash Cond: (shift.schedule_id = sch.schedule_id)
+                                 Buffers: shared hit=2495
+                                 ->  HashAggregate  (cost=9920.63..10632.22 rows=71159 width=16) (actual time=59.070..61.148 rows=14340 loops=1)
+                                       Group Key: shift.shift_id
+                                       Batches: 1  Memory Usage: 4113kB
+                                       Buffers: shared hit=2486
+                                       ->  Hash Right Join  (cost=1567.67..9525.94 rows=78937 width=12) (actual time=6.925..49.075 rows=95640 loops=1)
+                                             Hash Cond: (assignment.shift_id = shift.shift_id)
+                                             Buffers: shared hit=2486
+                                             ->  Seq Scan on "Assignment" assignment  (cost=0.00..5765.47 rows=374247 width=8) (actual time=0.005..14.106 rows=374247 loops=1)
+                                                   Buffers: shared hit=2023
+                                             ->  Hash  (cost=1380.06..1380.06 rows=15009 width=8) (actual time=6.855..6.858 rows=14340 loops=1)
+                                                   Buckets: 16384  Batches: 1  Memory Usage: 689kB
+                                                   Buffers: shared hit=463
+                                                   ->  Hash Join  (cost=27.01..1380.06 rows=15009 width=8) (actual time=0.070..5.834 rows=14340 loops=1)
+                                                         Hash Cond: (shift.schedule_id = sch_1.schedule_id)
+                                                         Buffers: shared hit=463
+                                                         ->  Seq Scan on "Shift" shift  (cost=0.00..1165.59 rows=71159 width=8) (actual time=0.005..2.420 rows=71159 loops=1)
+                                                               Buffers: shared hit=454
+                                                         ->  Hash  (cost=23.88..23.88 rows=251 width=4) (actual time=0.053..0.054 rows=251 loops=1)
+                                                               Buckets: 1024  Batches: 1  Memory Usage: 17kB
+                                                               Buffers: shared hit=9
+                                                               ->  Seq Scan on "Schedule" sch_1  (cost=0.00..23.88 rows=251 width=4) (actual time=0.005..0.039 rows=251 loops=1)
+                                                                     Filter: ((status)::text = 'draft'::text)
+                                                                     Rows Removed by Filter: 939
+                                                                     Buffers: shared hit=9
+                                 ->  Hash  (cost=20.90..20.90 rows=1190 width=16) (actual time=0.137..0.138 rows=1190 loops=1)
+                                       Buckets: 2048  Batches: 1  Memory Usage: 72kB
+                                       Buffers: shared hit=9
+                                       ->  Seq Scan on "Schedule" sch  (cost=0.00..20.90 rows=1190 width=16) (actual time=0.005..0.053 rows=1190 loops=1)
+                                             Buffers: shared hit=9
+                           ->  Hash  (cost=4.51..4.51 rows=251 width=18) (actual time=0.044..0.045 rows=251 loops=1)
+                                 Buckets: 1024  Batches: 1  Memory Usage: 21kB
+                                 Buffers: shared hit=2
+                                 ->  Seq Scan on "Department" department  (cost=0.00..4.51 rows=251 width=18) (actual time=0.013..0.023 rows=251 loops=1)
+                                       Buffers: shared hit=2
+                     ->  Hash  (cost=3.24..3.24 rows=124 width=23) (actual time=330.159..330.159 rows=124 loops=1)
+                           Buckets: 1024  Batches: 1  Memory Usage: 15kB
+                           Buffers: shared hit=2
+                           ->  Seq Scan on "Branch" branch  (cost=0.00..3.24 rows=124 width=23) (actual time=330.115..330.128 rows=124 loops=1)
+                                 Buffers: shared hit=2
+         SubPlan 1
+           ->  Aggregate  (cost=157.04..157.05 rows=1 width=8) (actual time=0.212..0.212 rows=1 loops=251)
+                 Buffers: shared hit=66273
+                 ->  Nested Loop Anti Join  (cost=19.18..156.98 rows=22 width=0) (actual time=0.111..0.211 rows=1 loops=251)
+                       Buffers: shared hit=66273
+                       ->  Nested Loop  (cost=8.66..78.62 rows=23 width=4) (actual time=0.006..0.022 rows=24 loops=251)
+                             Buffers: shared hit=7463
+                             ->  Bitmap Heap Scan on "Team" team  (cost=4.29..8.07 rows=2 width=4) (actual time=0.002..0.002 rows=2 loops=251)
+                                   Recheck Cond: (department_id = department.department_id)
+                                   Heap Blocks: exact=251
+                                   Buffers: shared hit=753
+                                   ->  Bitmap Index Scan on uq_team_department_name  (cost=0.00..4.29 rows=2 width=0) (actual time=0.001..0.001 rows=2 loops=251)
+                                         Index Cond: (department_id = department.department_id)
+                                         Buffers: shared hit=502
+                             ->  Bitmap Heap Scan on "Employee" employee  (cost=4.38..35.15 rows=12 width=8) (actual time=0.003..0.008 rows=12 loops=503)
+                                   Recheck Cond: (team_id = team.team_id)
+                                   Filter: (NOT archived)
+                                   Rows Removed by Filter: 1
+                                   Heap Blocks: exact=5704
+                                   Buffers: shared hit=6710
+                                   ->  Bitmap Index Scan on ix_employee_team  (cost=0.00..4.37 rows=12 width=0) (actual time=0.002..0.002 rows=12 loops=503)
+                                         Index Cond: (team_id = team.team_id)
+                                         Buffers: shared hit=1006
+                       ->  Hash Join  (cost=10.52..13.45 rows=1 width=4) (actual time=0.008..0.008 rows=1 loops=5901)
+                             Hash Cond: (assignment_1.shift_id = shift_1.shift_id)
+                             Buffers: shared hit=58810
+                             ->  Index Scan using ix_assignment_employee on "Assignment" assignment_1  (cost=0.42..3.19 rows=67 width=8) (actual time=0.001..0.005 rows=47 loops=5901)
+                                   Index Cond: (employee_id = employee.employee_id)
+                                   Buffers: shared hit=57969
+                             ->  Hash  (cost=9.34..9.34 rows=60 width=4) (actual time=0.011..0.011 rows=57 loops=251)
+                                   Buckets: 1024  Batches: 1  Memory Usage: 11kB
+                                   Buffers: shared hit=841
+                                   ->  Index Scan using ix_shift_schedule on "Shift" shift_1  (cost=0.29..9.34 rows=60 width=4) (actual time=0.002..0.007 rows=57 loops=251)
+                                         Index Cond: (schedule_id = sch.schedule_id)
+                                         Buffers: shared hit=841
+ Planning:
+   Buffers: shared hit=105
+ Planning Time: 0.659 ms
+ JIT:
+   Functions: 87
+   Options: Inlining true, Optimization true, Expressions true, Deforming true
+   Timing: Generation 1.295 ms (Deform 0.534 ms), Inlining 44.200 ms, Optimization 155.700 ms, Emission 130.294 ms, Total 331.488 ms
+ Execution Time: 477.774 ms
+(102 rows)
+
+=== Query 10: time card of one employee for the previous month ===
+                                                                                        QUERY PLAN                                                                                         
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=13254.71..13254.72 rows=4 width=268) (actual time=45.543..46.716 rows=20 loops=1)
+   Sort Key: shift.start_time
+   Sort Method: quicksort  Memory: 26kB
+   Buffers: shared hit=6932
+   CTE params
+     ->  Result  (cost=12786.10..12786.13 rows=1 width=52) (actual time=45.212..46.379 rows=1 loops=1)
+           Buffers: shared hit=6582
+           InitPlan 1
+             ->  Limit  (cost=12786.10..12786.10 rows=1 width=12) (actual time=45.203..46.370 rows=1 loops=1)
+                   Buffers: shared hit=6582
+                   ->  Sort  (cost=12786.10..12799.63 rows=5411 width=12) (actual time=45.202..46.368 rows=1 loops=1)
+                         Sort Key: (count(*)) DESC, registration_1.employee_id
+                         Sort Method: top-N heapsort  Memory: 25kB
+                         Buffers: shared hit=6582
+                         ->  Finalize HashAggregate  (cost=12704.94..12759.05 rows=5411 width=12) (actual time=44.508..46.004 rows=5540 loops=1)
+                               Group Key: registration_1.employee_id
+                               Batches: 1  Memory Usage: 721kB
+                               Buffers: shared hit=6582
+                               ->  Gather  (cost=11514.51..12650.83 rows=10822 width=12) (actual time=41.898..44.209 rows=13380 loops=1)
+                                     Workers Planned: 2
+                                     Workers Launched: 2
+                                     Buffers: shared hit=6582
+                                     ->  Partial HashAggregate  (cost=10514.51..10568.62 rows=5411 width=12) (actual time=28.349..28.763 rows=4460 loops=3)
+                                           Group Key: registration_1.employee_id
+                                           Batches: 1  Memory Usage: 721kB
+                                           Buffers: shared hit=6582
+                                           Worker 0:  Batches: 1  Memory Usage: 465kB
+                                           Worker 1:  Batches: 1  Memory Usage: 465kB
+                                           ->  Parallel Seq Scan on "Registration" registration_1  (cost=0.00..9203.67 rows=262168 width=4) (actual time=0.011..9.795 rows=209734 loops=3)
+                                                 Buffers: shared hit=6582
+   ->  Hash Left Join  (cost=435.43..468.55 rows=4 width=268) (actual time=45.458..45.537 rows=20 loops=1)
+         Hash Cond: (shift.shift_id = se.shift_id)
+         Buffers: shared hit=6929
+         ->  Nested Loop  (cost=1.27..34.11 rows=4 width=66) (actual time=45.305..45.365 rows=20 loops=1)
+               Buffers: shared hit=6915
+               ->  Nested Loop  (cost=1.00..32.02 rows=7 width=70) (actual time=45.297..45.343 rows=20 loops=1)
+                     Join Filter: ((shift.start_time >= params.period_from) AND (shift.start_time < params.period_to))
+                     Rows Removed by Join Filter: 67
+                     Buffers: shared hit=6855
+                     ->  Nested Loop  (cost=0.70..12.10 rows=60 width=66) (actual time=45.243..45.263 rows=87 loops=1)
+                           Buffers: shared hit=6594
+                           ->  Nested Loop  (cost=0.28..8.32 rows=1 width=70) (actual time=45.234..45.236 rows=1 loops=1)
+                                 Buffers: shared hit=6585
+                                 ->  CTE Scan on params  (cost=0.00..0.02 rows=1 width=52) (actual time=45.214..45.215 rows=1 loops=1)
+                                       Buffers: shared hit=6582
+                                 ->  Index Scan using "Employee_pkey" on "Employee" employee  (cost=0.28..8.30 rows=1 width=18) (actual time=0.015..0.015 rows=1 loops=1)
+                                       Index Cond: (employee_id = params.employee_id)
+                                       Buffers: shared hit=3
+                           ->  Index Scan using ix_assignment_employee on "Assignment" assignment  (cost=0.42..3.11 rows=67 width=8) (actual time=0.007..0.018 rows=87 loops=1)
+                                 Index Cond: (employee_id = employee.employee_id)
+                                 Buffers: shared hit=9
+                     ->  Index Scan using "Shift_pkey" on "Shift" shift  (cost=0.29..0.32 rows=1 width=24) (actual time=0.001..0.001 rows=1 loops=87)
+                           Index Cond: (shift_id = assignment.shift_id)
+                           Buffers: shared hit=261
+               ->  Index Scan using "Schedule_pkey" on "Schedule" sch  (cost=0.28..0.30 rows=1 width=4) (actual time=0.001..0.001 rows=1 loops=20)
+                     Index Cond: (schedule_id = shift.schedule_id)
+                     Filter: ((status)::text = 'published'::text)
+                     Buffers: shared hit=60
+         ->  Hash  (cost=432.71..432.71 rows=116 width=68) (actual time=0.133..0.135 rows=50 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 12kB
+               Buffers: shared hit=14
+               ->  Subquery Scan on se  (cost=426.33..432.71 rows=116 width=68) (actual time=0.082..0.126 rows=50 loops=1)
+                     Buffers: shared hit=14
+                     ->  GroupAggregate  (cost=426.33..431.55 rows=116 width=68) (actual time=0.081..0.122 rows=50 loops=1)
+                           Group Key: registration.shift_id
+                           Buffers: shared hit=14
+                           ->  Sort  (cost=426.33..426.62 rows=116 width=28) (actual time=0.075..0.080 rows=170 loops=1)
+                                 Sort Key: registration.shift_id
+                                 Sort Method: quicksort  Memory: 33kB
+                                 Buffers: shared hit=14
+                                 ->  Nested Loop  (cost=5.32..422.35 rows=116 width=28) (actual time=0.019..0.049 rows=170 loops=1)
+                                       Buffers: shared hit=14
+                                       ->  CTE Scan on params params_1  (cost=0.00..0.02 rows=1 width=4) (actual time=0.000..0.001 rows=1 loops=1)
+                                       ->  Bitmap Heap Scan on "Registration" registration  (cost=5.32..421.17 rows=116 width=32) (actual time=0.016..0.034 rows=170 loops=1)
+                                             Recheck Cond: (params_1.employee_id = employee_id)
+                                             Heap Blocks: exact=11
+                                             Buffers: shared hit=14
+                                             ->  Bitmap Index Scan on ix_registration_employee  (cost=0.00..5.29 rows=116 width=0) (actual time=0.008..0.008 rows=170 loops=1)
+                                                   Index Cond: (employee_id = params_1.employee_id)
+                                                   Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=118
+ Planning Time: 1.109 ms
+ Execution Time: 46.849 ms
+(84 rows)
+
+=== Query 14: clock-in and clock-out deviation histogram (reads most of Registration) ===
+                                                                    QUERY PLAN                                                                     
+---------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=49309.42..49309.92 rows=200 width=144) (actual time=412.458..412.463 rows=11 loops=1)
+   Sort Key: deviations.bucket_from
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=7036, temp read=1934 written=967
+   CTE deviations
+     ->  Hash Join  (cost=2734.24..23897.09 rows=320746 width=42) (actual time=16.856..226.024 rows=323226 loops=1)
+           Hash Cond: (registration.shift_id = shift.shift_id)
+           Buffers: shared hit=7036
+           ->  Seq Scan on "Registration" registration  (cost=0.00..14447.03 rows=420076 width=22) (actual time=0.007..61.054 rows=419626 loops=1)
+                 Filter: ((event_type)::text = ANY ('{work_start,work_end}'::text[]))
+                 Rows Removed by Filter: 209576
+                 Buffers: shared hit=6582
+           ->  Hash  (cost=2055.08..2055.08 rows=54333 width=20) (actual time=16.780..16.781 rows=54323 loops=1)
+                 Buckets: 65536  Batches: 1  Memory Usage: 3271kB
+                 Buffers: shared hit=454
+                 ->  Seq Scan on "Shift" shift  (cost=0.00..2055.08 rows=54333 width=20) (actual time=0.006..12.333 rows=54323 loops=1)
+                       Filter: ((start_time < LOCALTIMESTAMP) AND (start_time >= (LOCALTIMESTAMP - '90 days'::interval)))
+                       Rows Removed by Filter: 16836
+                       Buffers: shared hit=454
+   InitPlan 2
+     ->  Aggregate  (cost=7482.47..7482.48 rows=1 width=8) (actual time=25.673..25.674 rows=1 loops=1)
+           Buffers: temp read=967 written=1
+           ->  CTE Scan on deviations deviations_1  (cost=0.00..7216.78 rows=106274 width=0) (actual time=0.013..20.456 rows=161613 loops=1)
+                 Filter: ((event_type)::text = 'work_start'::text)
+                 Rows Removed by Filter: 161613
+                 Buffers: temp read=967 written=1
+   InitPlan 3
+     ->  Aggregate  (cost=7486.45..7486.46 rows=1 width=8) (actual time=25.562..25.562 rows=1 loops=1)
+           Buffers: temp read=967
+           ->  CTE Scan on deviations deviations_2  (cost=0.00..7216.78 rows=107867 width=0) (actual time=0.004..20.361 rows=161613 loops=1)
+                 Filter: ((event_type)::text = 'work_end'::text)
+                 Rows Removed by Filter: 161613
+                 Buffers: temp read=967
+   ->  HashAggregate  (cost=10424.25..10435.75 rows=200 width=144) (actual time=412.433..412.447 rows=11 loops=1)
+         Group Key: deviations.bucket_from
+         Batches: 1  Memory Usage: 40kB
+         Buffers: shared hit=7036, temp read=1934 written=967
+         ->  CTE Scan on deviations  (cost=0.00..6414.92 rows=320746 width=90) (actual time=16.858..293.285 rows=323226 loops=1)
+               Buffers: shared hit=7036, temp written=966
+ Planning:
+   Buffers: shared hit=20
+ Planning Time: 0.273 ms
+ Execution Time: 413.862 ms
+(43 rows)
+
+=== Query 15: correctness of registration event sequences (an index makes it slower) ===
+                                                                                                                                                  QUERY PLAN                                                                                                                                                   
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=104833.06..104848.79 rows=6292 width=112) (actual time=674.950..674.956 rows=2 loops=1)
+   Sort Key: (count(*)) DESC
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=162901, temp read=1562 written=1562
+   CTE sequences
+     ->  GroupAggregate  (cost=16.48..100299.06 rows=62920 width=48) (actual time=7.924..568.967 rows=209813 loops=1)
+           Group Key: registration.employee_id, registration.shift_id
+           Buffers: shared hit=162901
+           ->  Incremental Sort  (cost=16.48..93220.54 rows=629202 width=34) (actual time=7.913..468.845 rows=629202 loops=1)
+                 Sort Key: registration.employee_id, registration.shift_id, registration.event_time
+                 Presorted Key: registration.employee_id
+                 Full-sort Groups: 5355  Sort Method: quicksort  Average Memory: 28kB  Peak Memory: 28kB
+                 Pre-sorted Groups: 4509  Sort Method: quicksort  Average Memory: 31kB  Peak Memory: 31kB
+                 Buffers: shared hit=162901
+                 ->  Nested Loop  (cost=0.73..63661.00 rows=629202 width=34) (actual time=7.778..284.656 rows=629202 loops=1)
+                       Buffers: shared hit=162901
+                       ->  Index Scan using ix_registration_employee on "Registration" registration  (cost=0.42..37891.56 rows=629202 width=26) (actual time=0.010..83.426 rows=629202 loops=1)
+                             Buffers: shared hit=58885
+                       ->  Memoize  (cost=0.30..0.32 rows=1 width=12) (actual time=0.000..0.000 rows=1 loops=629202)
+                             Cache Key: registration.shift_id
+                             Cache Mode: logical
+                             Hits: 594530  Misses: 34672  Evictions: 0  Overflows: 0  Memory Usage: 3793kB
+                             Buffers: shared hit=104016
+                             ->  Index Scan using "Shift_pkey" on "Shift" shift  (cost=0.29..0.31 rows=1 width=12) (actual time=0.001..0.001 rows=1 loops=34672)
+                                   Index Cond: (shift_id = registration.shift_id)
+                                   Buffers: shared hit=104016
+   InitPlan 2
+     ->  Aggregate  (cost=1415.70..1415.71 rows=1 width=8) (actual time=17.621..17.622 rows=1 loops=1)
+           Buffers: temp read=1562 written=1
+           ->  CTE Scan on sequences  (cost=0.00..1258.40 rows=62920 width=0) (actual time=0.015..11.343 rows=209813 loops=1)
+                 Buffers: temp read=1562 written=1
+   ->  HashAggregate  (cost=2516.80..2721.29 rows=6292 width=112) (actual time=674.931..674.944 rows=2 loops=1)
+         Group Key: sq.event_sequence, CASE WHEN (sq.event_sequence = ANY ('{"work_start > work_end","work_start > break_start > break_end > work_end"}'::text[])) THEN 'complete'::text WHEN (sq.shift_end > (LOCALTIMESTAMP - '01:00:00'::interval)) THEN 'shift_in_progress'::text ELSE 'invalid'::text END
+         Batches: 1  Memory Usage: 217kB
+         Buffers: shared hit=162901, temp read=1562 written=1562
+         ->  CTE Scan on sequences sq  (cost=0.00..1887.60 rows=62920 width=72) (actual time=7.930..624.299 rows=209813 loops=1)
+               Buffers: shared hit=162901, temp written=1561
+ Planning:
+   Buffers: shared hit=15
+ Planning Time: 0.222 ms
+ JIT:
+   Functions: 24
+   Options: Inlining false, Optimization false, Expressions true, Deforming true
+   Timing: Generation 0.855 ms (Deform 0.302 ms), Inlining 0.000 ms, Optimization 0.365 ms, Emission 6.886 ms, Total 8.106 ms
+ Execution Time: 677.871 ms
+(45 rows)
+
+=== Query 16: verification queue by manager ===
+                                                                                                                         QUERY PLAN                                                                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=26971.26..27149.84 rows=71435 width=97) (actual time=72.690..72.718 rows=870 loops=1)
+   Sort Key: (count(*) FILTER (WHERE ((registration.verification_status)::text = 'needs_explanation'::text))) DESC, ((CURRENT_DATE - (min(registration.event_time))::date)) DESC, ((((manager.first_name)::text || ' '::text) || (manager.last_name)::text))
+   Sort Method: quicksort  Memory: 114kB
+   Buffers: shared hit=1958, temp read=615 written=616
+   ->  GroupAggregate  (cost=14087.97..17302.54 rows=71435 width=97) (actual time=57.708..72.231 rows=870 loops=1)
+         Group Key: manager.employee_id, mt.name
+         Buffers: shared hit=1958, temp read=615 written=616
+         ->  Sort  (cost=14087.97..14266.56 rows=71435 width=47) (actual time=57.677..63.179 rows=71633 loops=1)
+               Sort Key: manager.employee_id, mt.name, registration.employee_id
+               Sort Method: external merge  Disk: 4920kB
+               Buffers: shared hit=1958, temp read=615 written=616
+               ->  Hash Left Join  (cost=428.74..6130.76 rows=71435 width=47) (actual time=1.829..28.748 rows=71633 loops=1)
+                     Hash Cond: (manager.team_id = mt.team_id)
+                     Buffers: shared hit=1958
+                     ->  Hash Left Join  (cost=413.42..5926.34 rows=71435 width=40) (actual time=1.759..22.289 rows=71633 loops=1)
+                           Hash Cond: (employee.manager_id = manager.employee_id)
+                           Buffers: shared hit=1954
+                           ->  Hash Join  (cost=206.92..5532.19 rows=71435 width=22) (actual time=0.769..13.843 rows=71633 loops=1)
+                                 Hash Cond: (registration.employee_id = employee.employee_id)
+                                 Buffers: shared hit=1887
+                                 ->  Index Only Scan using ix_registration_pending on "Registration" registration  (cost=0.42..5138.04 rows=71435 width=18) (actual time=0.009..6.187 rows=71633 loops=1)
+                                       Heap Fetches: 7143
+                                       Buffers: shared hit=1820
+                                 ->  Hash  (cost=129.00..129.00 rows=6200 width=8) (actual time=0.753..0.753 rows=6200 loops=1)
+                                       Buckets: 8192  Batches: 1  Memory Usage: 307kB
+                                       Buffers: shared hit=67
+                                       ->  Seq Scan on "Employee" employee  (cost=0.00..129.00 rows=6200 width=8) (actual time=0.005..0.346 rows=6200 loops=1)
+                                             Buffers: shared hit=67
+                           ->  Hash  (cost=129.00..129.00 rows=6200 width=22) (actual time=0.984..0.984 rows=6200 loops=1)
+                                 Buckets: 8192  Batches: 1  Memory Usage: 408kB
+                                 Buffers: shared hit=67
+                                 ->  Seq Scan on "Employee" manager  (cost=0.00..129.00 rows=6200 width=22) (actual time=0.002..0.327 rows=6200 loops=1)
+                                       Buffers: shared hit=67
+                     ->  Hash  (cost=9.03..9.03 rows=503 width=15) (actual time=0.067..0.068 rows=503 loops=1)
+                           Buckets: 1024  Batches: 1  Memory Usage: 33kB
+                           Buffers: shared hit=4
+                           ->  Seq Scan on "Team" mt  (cost=0.00..9.03 rows=503 width=15) (actual time=0.003..0.028 rows=503 loops=1)
+                                 Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=46
+ Planning Time: 0.381 ms
+ Execution Time: 73.245 ms
+(42 rows)
+
+=== Variant A1: one day as a function of the column (an index on start_time cannot be used) ===
+                                                     QUERY PLAN                                                     
+--------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=1878.07..1878.08 rows=1 width=8) (actual time=3.554..3.555 rows=1 loops=1)
+   Buffers: shared hit=454
+   ->  Seq Scan on "Shift" shift  (cost=0.00..1877.18 rows=356 width=0) (actual time=0.012..3.531 rows=598 loops=1)
+         Filter: ((start_time)::date = (CURRENT_DATE + 1))
+         Rows Removed by Filter: 70561
+         Buffers: shared hit=454
+ Planning Time: 0.067 ms
+ Execution Time: 3.571 ms
+(8 rows)
+
+=== Variant A2: the same day as a range on the bare column (an index on start_time can be used) ===
+                                                                    QUERY PLAN                                                                     
+---------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=19.35..19.36 rows=1 width=8) (actual time=0.066..0.066 rows=1 loops=1)
+   Buffers: shared hit=3
+   ->  Index Only Scan using ix_shift_start_time on "Shift" shift  (cost=0.30..17.68 rows=669 width=0) (actual time=0.017..0.043 rows=598 loops=1)
+         Index Cond: ((start_time >= (CURRENT_DATE + 1)) AND (start_time < (CURRENT_DATE + 2)))
+         Heap Fetches: 0
+         Buffers: shared hit=3
+ Planning Time: 0.085 ms
+ Execution Time: 0.082 ms
+(8 rows)
+
+=== Variant B: query 14 with window sums instead of two subqueries over the CTE ===
+                                                                                                                           QUERY PLAN                                                                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ WindowAgg  (cost=84830.36..115301.29 rows=320746 width=144) (actual time=357.503..357.517 rows=11 loops=1)
+   Buffers: shared hit=7036, temp read=1982 written=1988
+   ->  GroupAggregate  (cost=66387.53..80019.23 rows=320746 width=82) (actual time=304.435..357.454 rows=11 loops=1)
+         Group Key: ((floor((EXTRACT(epoch FROM CASE WHEN ((registration.event_type)::text = 'work_start'::text) THEN (registration.event_time - shift.start_time) ELSE (registration.event_time - shift.end_time) END) / '300'::numeric)) * '5'::numeric))
+         Buffers: shared hit=7036, temp read=1982 written=1988
+         ->  Sort  (cost=66387.53..67189.39 rows=320746 width=66) (actual time=293.269..324.668 rows=323226 loops=1)
+               Sort Key: ((floor((EXTRACT(epoch FROM CASE WHEN ((registration.event_type)::text = 'work_start'::text) THEN (registration.event_time - shift.start_time) ELSE (registration.event_time - shift.end_time) END) / '300'::numeric)) * '5'::numeric))
+               Sort Method: external merge  Disk: 15856kB
+               Buffers: shared hit=7036, temp read=1982 written=1988
+               ->  Hash Join  (cost=2734.24..23897.09 rows=320746 width=66) (actual time=25.392..223.019 rows=323226 loops=1)
+                     Hash Cond: (registration.shift_id = shift.shift_id)
+                     Buffers: shared hit=7036
+                     ->  Seq Scan on "Registration" registration  (cost=0.00..14447.03 rows=420076 width=22) (actual time=9.221..68.014 rows=419626 loops=1)
+                           Filter: ((event_type)::text = ANY ('{work_start,work_end}'::text[]))
+                           Rows Removed by Filter: 209576
+                           Buffers: shared hit=6582
+                     ->  Hash  (cost=2055.08..2055.08 rows=54333 width=20) (actual time=16.057..16.058 rows=54323 loops=1)
+                           Buckets: 65536  Batches: 1  Memory Usage: 3271kB
+                           Buffers: shared hit=454
+                           ->  Seq Scan on "Shift" shift  (cost=0.00..2055.08 rows=54333 width=20) (actual time=0.029..11.819 rows=54323 loops=1)
+                                 Filter: ((start_time < LOCALTIMESTAMP) AND (start_time >= (LOCALTIMESTAMP - '90 days'::interval)))
+                                 Rows Removed by Filter: 16836
+                                 Buffers: shared hit=454
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.282 ms
+ JIT:
+   Functions: 26
+   Options: Inlining false, Optimization false, Expressions true, Deforming true
+   Timing: Generation 1.134 ms (Deform 0.501 ms), Inlining 0.000 ms, Optimization 0.476 ms, Emission 8.785 ms, Total 10.396 ms
+ Execution Time: 360.164 ms
+(31 rows)
+
+=== Indexes of work_time: size and number of index scans since the statistics reset ===
+   table_name   |            index_name             | index_size | idx_scan 
+----------------+-----------------------------------+------------+----------
+ Absence        | Absence_pkey                      | 184 kB     |        0
+ Absence        | ix_absence_employee               | 160 kB     |      171
+ AbsenceType    | AbsenceType_name_key              | 16 kB      |        0
+ AbsenceType    | AbsenceType_pkey                  | 16 kB      |      202
+ Account        | Account_employee_id_key           | 160 kB     |        0
+ Account        | Account_login_key                 | 240 kB     |        0
+ Account        | Account_pkey                      | 152 kB     |       15
+ AccountRole    | AccountRole_pkey                  | 248 kB     |        0
+ Annex          | Annex_pkey                        | 56 kB      |        2
+ Annex          | uq_annex_effective_from           | 56 kB      | 13912797
+ Annex          | uq_annex_number                   | 56 kB      |    11310
+ Assignment     | Assignment_pkey                   | 8232 kB    |        0
+ Assignment     | ix_assignment_employee            | 2600 kB    |    23923
+ Assignment     | uq_assignment_shift_employee      | 8136 kB    |  2910043
+ Audit          | Audit_pkey                        | 352 kB     |        1
+ Availability   | Availability_pkey                 | 408 kB     |      465
+ Availability   | ex_availability_no_overlap        | 1248 kB    |      304
+ Branch         | Branch_pkey                       | 16 kB      |      317
+ BranchDayOff   | BranchDayOff_pkey                 | 48 kB      |       25
+ Contract       | Contract_pkey                     | 728 kB     |  5103056
+ Contract       | ix_contract_employee_start        | 728 kB     |   117600
+ ContractType   | ContractType_name_key             | 16 kB      |       17
+ ContractType   | ContractType_pkey                 | 16 kB      |      234
+ DayOff         | DayOff_pkey                       | 16 kB      |       26
+ DayOff         | uq_day_off_date_name              | 16 kB      |        0
+ Department     | Department_pkey                   | 16 kB      |    65804
+ Department     | uq_department_branch_name         | 16 kB      |      280
+ Employee       | Employee_pkey                     | 152 kB     |    51307
+ Employee       | Employee_work_email_key           | 328 kB     |        0
+ Employee       | ix_employee_team                  | 72 kB      |     2144
+ Permission     | Permission_permission_name_key    | 16 kB      |        0
+ Permission     | Permission_pkey                   | 16 kB      |        0
+ Position       | Position_name_key                 | 16 kB      |        0
+ Position       | Position_pkey                     | 16 kB      |      407
+ Registration   | Registration_pkey                 | 14 MB      |        0
+ Registration   | ix_registration_employee          | 4280 kB    |       35
+ Registration   | ix_registration_pending           | 2952 kB    |        4
+ Role           | Role_pkey                         | 16 kB      |        0
+ Role           | Role_role_name_key                | 16 kB      |        0
+ RolePermission | RolePermission_pkey               | 16 kB      |        0
+ Schedule       | Schedule_pkey                     | 48 kB      |     2642
+ Schedule       | uq_schedule_one_published_version | 40 kB      |        0
+ Schedule       | uq_schedule_version               | 56 kB      |      168
+ Shift          | Shift_pkey                        | 1576 kB    |   384966
+ Shift          | ix_shift_schedule                 | 504 kB     |     1106
+ Shift          | ix_shift_start_time               | 520 kB     |      288
+ Team           | Team_pkey                         | 32 kB      |    50126
+ Team           | uq_team_department_name           | 40 kB      |     7581
+ Zone           | Zone_pkey                         | 32 kB      |        0
+ Zone           | uq_zone_branch_name               | 40 kB      |       60
+(50 rows)
+

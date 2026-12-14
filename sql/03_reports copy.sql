@@ -100,6 +100,9 @@ terms AS (
     SELECT contract.employee_id, contract.contract_type_id, contract.start_date,
            COALESCE(an.position_id, contract.position_id) AS position_id,
            COALESCE(an.employment_fraction, contract.employment_fraction) AS employment_fraction,
+           -- CASE, not COALESCE: NULL in an annex means "no overtime", not "same as the contract".
+           CASE WHEN an.annex_id IS NULL THEN contract.overtime_limit_hours
+                ELSE an.overtime_limit_hours END AS overtime_limit_hours,
            CASE WHEN an.annex_id IS NULL THEN contract.end_date ELSE an.end_date END AS valid_until,
            CASE WHEN an.annex_id IS NULL THEN 'contract'
                 ELSE 'annex #' || an.annex_number || ' from ' || an.effective_from END AS terms_source
@@ -121,6 +124,7 @@ SELECT team.name AS team,
        ctype.name AS contract_type,
        pos.name AS position,
        tr.employment_fraction,
+       tr.overtime_limit_hours,
        tr.start_date AS contract_start,
        tr.valid_until,
        tr.terms_source
@@ -646,6 +650,160 @@ FROM smoothed sm
 CROSS JOIN params
 WHERE sm.work_date >= params.period_from
 ORDER BY sm.work_date;
+
+-- 19 przekroczenia normy czasu pracy i limit nadgodzin (F37)
+WITH params AS (
+    SELECT CAST(date_trunc('month', LOCALTIMESTAMP) - INTERVAL '1 month' AS DATE) AS period_from,
+           CAST(date_trunc('month', LOCALTIMESTAMP) AS DATE) AS period_to,
+           CAST(date_trunc('year', date_trunc('month', LOCALTIMESTAMP) - INTERVAL '1 month') AS DATE) AS year_from,
+           INTERVAL '8 hours' AS full_time_day,
+           INTERVAL '15 minutes' AS paid_break
+),
+-- Every assigned shift of a published schedule since 1 January, with its registrations.
+shift_hours AS (
+    SELECT assignment.employee_id,
+           CAST(date_trunc('month', shift.start_time) AS DATE) AS month,
+           shift.end_time - shift.start_time AS planned_time,
+           MIN(registration.event_time) FILTER (WHERE registration.event_type = 'work_start') AS work_start,
+           MAX(registration.event_time) FILTER (WHERE registration.event_type = 'work_end') AS work_end,
+           MIN(registration.event_time) FILTER (WHERE registration.event_type = 'break_start') AS break_start,
+           MAX(registration.event_time) FILTER (WHERE registration.event_type = 'break_end') AS break_end,
+           COALESCE(bool_or(registration.verification_status = 'needs_explanation'), FALSE) AS needs_explanation
+    FROM "Assignment" assignment
+    JOIN "Shift" shift  ON shift.shift_id = assignment.shift_id
+    JOIN "Schedule" sch ON sch.schedule_id = shift.schedule_id
+    CROSS JOIN params
+    LEFT JOIN "Registration" registration
+           ON registration.shift_id = assignment.shift_id
+          AND registration.employee_id = assignment.employee_id
+    WHERE sch.status = 'published'
+      AND shift.start_time >= params.year_from
+      AND shift.start_time < params.period_to
+    GROUP BY assignment.assignment_id, assignment.employee_id, shift.start_time, shift.end_time
+),
+-- Planned and registered time per employee and month. Registered time counts only
+-- shifts with both work_start and work_end, minus the unpaid part of the break (as in report 11).
+worked AS (
+    SELECT sh.employee_id,
+           sh.month,
+           SUM(sh.planned_time) AS planned_time,
+           COALESCE(SUM((sh.work_end - sh.work_start)
+                        - GREATEST(COALESCE(sh.break_end - sh.break_start, INTERVAL '0') - params.paid_break,
+                                   INTERVAL '0')),
+                    INTERVAL '0') AS registered_time,
+           -- F32: a late arrival, or a shift with only one of work_start / work_end.
+           COUNT(*) FILTER (WHERE sh.needs_explanation
+                               OR (sh.work_start IS NULL) <> (sh.work_end IS NULL)) AS shifts_to_explain
+    FROM shift_hours sh
+    CROSS JOIN params
+    GROUP BY sh.employee_id, sh.month
+),
+-- Contract end decided by the latest annex (F15). MATERIALIZED computes it once per
+-- contract; inlined, the function would run again for every working day (~1 mln calls, 14 s).
+contract_period AS MATERIALIZED (
+    SELECT contract.contract_id, contract.employee_id, contract.start_date,
+           contract_effective_end(contract.contract_id) AS end_date,
+           contract.employment_fraction, contract.overtime_limit_hours
+    FROM "Contract" contract
+    CROSS JOIN params
+    WHERE contract.start_date < params.period_to
+),
+-- Terms on each working day of the months the employee worked: Monday to Friday,
+-- not a day off of the employee's branch, contract or its latest annex in force that day.
+daily_terms AS (
+    SELECT w.employee_id, w.month, workday.day, cp.contract_id,
+           CASE WHEN an.annex_id IS NULL THEN cp.employment_fraction ELSE an.employment_fraction END AS employment_fraction,
+           CASE WHEN an.annex_id IS NULL THEN cp.overtime_limit_hours ELSE an.overtime_limit_hours END AS overtime_limit_hours
+    FROM worked w
+    CROSS JOIN LATERAL (
+        SELECT CAST(day AS DATE) AS day
+        FROM generate_series(w.month, w.month + INTERVAL '1 month' - INTERVAL '1 day', INTERVAL '1 day') AS day
+        WHERE EXTRACT(ISODOW FROM day) < 6
+    ) workday
+    JOIN "Employee" employee     ON employee.employee_id = w.employee_id
+    JOIN "Team" team             ON team.team_id = employee.team_id
+    JOIN "Department" department ON department.department_id = team.department_id
+    JOIN contract_period cp
+      ON cp.employee_id = w.employee_id
+     AND cp.start_date <= workday.day
+     AND (cp.end_date IS NULL OR cp.end_date >= workday.day)
+    LEFT JOIN LATERAL (
+        SELECT a.annex_id, a.employment_fraction, a.overtime_limit_hours
+        FROM "Annex" a
+        WHERE a.contract_id = cp.contract_id
+          AND a.effective_from <= workday.day
+        ORDER BY a.effective_from DESC
+        LIMIT 1
+    ) an ON TRUE
+    WHERE NOT EXISTS (
+            SELECT 1
+            FROM "BranchDayOff" bdo
+            JOIN "DayOff" doff ON doff.day_off_id = bdo.day_off_id
+            WHERE bdo.branch_id = department.branch_id
+              AND doff.date = workday.day)
+),
+-- Norm of the month: 8 h x employment fraction for every working day
+-- (with two contracts on one day their fractions add up).
+norm AS (
+    SELECT dt.employee_id, dt.month, SUM(params.full_time_day * dt.employment_fraction) AS norm_time
+    FROM daily_terms dt
+    CROSS JOIN params
+    GROUP BY dt.employee_id, dt.month
+),
+-- Monthly settlement: time above the norm is the excess. No norm (e.g. the contract
+-- covers only weekend days of the month) means the norm is 0.
+monthly AS (
+    SELECT w.employee_id, w.month, w.planned_time, w.registered_time, w.shifts_to_explain,
+           COALESCE(n.norm_time, INTERVAL '0') AS norm_time,
+           GREATEST(w.planned_time - COALESCE(n.norm_time, INTERVAL '0'), INTERVAL '0') AS planned_excess,
+           GREATEST(w.registered_time - COALESCE(n.norm_time, INTERVAL '0'), INTERVAL '0') AS registered_excess
+    FROM worked w
+    LEFT JOIN norm n ON n.employee_id = w.employee_id AND n.month = w.month
+),
+-- Overtime limit in force on the last working day of the period (F15: contract or latest annex).
+period_limit AS (
+    SELECT DISTINCT ON (dt.employee_id) dt.employee_id, dt.overtime_limit_hours
+    FROM daily_terms dt
+    CROSS JOIN params
+    WHERE dt.day >= params.period_from
+    ORDER BY dt.employee_id, dt.day DESC, dt.contract_id DESC
+),
+-- The reported period and the sum of actual excess since 1 January (F37).
+totals AS (
+    SELECT m.employee_id,
+           SUM(m.norm_time)         FILTER (WHERE m.month >= params.period_from) AS norm_time,
+           SUM(m.planned_time)      FILTER (WHERE m.month >= params.period_from) AS planned_time,
+           SUM(m.registered_time)   FILTER (WHERE m.month >= params.period_from) AS registered_time,
+           SUM(m.planned_excess)    FILTER (WHERE m.month >= params.period_from) AS planned_excess,
+           SUM(m.registered_excess) FILTER (WHERE m.month >= params.period_from) AS registered_excess,
+           SUM(m.shifts_to_explain) FILTER (WHERE m.month >= params.period_from) AS shifts_to_explain,
+           SUM(m.registered_excess) AS ytd_excess
+    FROM monthly m
+    CROSS JOIN params
+    GROUP BY m.employee_id
+)
+SELECT department.name AS department,
+       employee.first_name || ' ' || employee.last_name AS employee,
+       ROUND(EXTRACT(EPOCH FROM t.norm_time) / 3600, 1) AS norm_hours,
+       ROUND(EXTRACT(EPOCH FROM t.planned_time) / 3600, 1) AS planned_hours,
+       ROUND(EXTRACT(EPOCH FROM t.registered_time) / 3600, 1) AS registered_hours,
+       ROUND(EXTRACT(EPOCH FROM t.planned_excess) / 3600, 1) AS planned_excess_hours,
+       ROUND(EXTRACT(EPOCH FROM t.registered_excess) / 3600, 1) AS registered_excess_hours,
+       ROUND(EXTRACT(EPOCH FROM t.ytd_excess) / 3600, 1) AS ytd_excess_hours,
+       pl.overtime_limit_hours,
+       ROUND(100 * EXTRACT(EPOCH FROM t.ytd_excess) / 3600 / NULLIF(pl.overtime_limit_hours, 0), 1) AS limit_used_pct,
+       t.shifts_to_explain,
+       CASE WHEN pl.overtime_limit_hours IS NULL THEN 'no_overtime_allowed'
+            WHEN EXTRACT(EPOCH FROM t.ytd_excess) / 3600 > pl.overtime_limit_hours THEN 'limit_exceeded'
+            ELSE 'within_limit' END AS overtime_status
+FROM totals t
+JOIN "Employee" employee     ON employee.employee_id = t.employee_id
+JOIN "Team" team             ON team.team_id = employee.team_id
+JOIN "Department" department ON department.department_id = team.department_id
+LEFT JOIN period_limit pl    ON pl.employee_id = t.employee_id
+WHERE t.planned_excess > INTERVAL '0'
+   OR t.registered_excess > INTERVAL '0'
+ORDER BY overtime_status, ytd_excess_hours DESC, planned_excess_hours DESC, employee;
 
 
 -- Ścieżka hierarchii dla każdego pracownika
